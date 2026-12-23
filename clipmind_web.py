@@ -75,8 +75,8 @@ def serve(lib):
     return httpd,'http://'+httpd.address+prefix
 if __name__=='__main__':
     p=argparse.ArgumentParser()
-    p.add_argument('--library',type=Path,help='素材库文件夹（里面有 .clipmind）。不写就用资料夹里配置的共享盘和素材库')
-    p.add_argument('--root',type=Path,help='共享盘挂载位置和资料夹里写的不一样时用')
+    p.add_argument('--library',type=Path,help='素材库文件夹（里面有 .clipmind）。不写就用资料夹里配置的素材盘和素材库')
+    p.add_argument('--root',type=Path,help='素材盘挂载位置和资料夹里写的不一样时用')
     p.add_argument('--no-open',action='store_true')
     args=p.parse_args()
     c=profile();root=args.root or c.get('share_prefix')

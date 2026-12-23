@@ -34,6 +34,7 @@ CREW_PROFILE=/路径/客户A的资料夹 python3 start.py today
 |---|---|---|
 |写稿|任何能读文件夹、运行命令的 AI 助手|不用改|
 |配音|ElevenLabs、本地 Kokoro、系统语音、自己录音|不用改|
+|素材存放|NAS、移动硬盘、本地文件夹|不用改，在 `config.json` 写路径|
 |画面比例|9:16、3:4、4:5、1:1、16:9、4:3|不用改|
 |记录表|飞书多维表格|要写代码：换掉 `publish.py` 里读表、写表的几个函数。Notion、Airtable、Google 表格都可以照着接|
 |发布|TakeFlow，发到 TikTok|要写代码：上传、定时、查结果三步。没接之前，自己上传成片|

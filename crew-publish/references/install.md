@@ -8,7 +8,7 @@
 3. **TakeFlow 本地连接器**：向 TakeFlow 客服要安装包（文件夹叫 `TakeFlow-MCP`），放到用户主目录，Windows 放 `D:\TakeFlow-MCP`。
    双击里面的「一键安装」，输入你的 TakeFlow 手机号和密码。放在别处就运行 `publish.py config --takeflow <文件夹>`。
    登录每 30 天可能要重来一次：提示 401 或登录失效时，再跑一遍一键安装。
-4. **共享盘**：位置和 `profile/config.json` 的 share_prefix 一样就不用设置。不一样时：
+4. **素材盘**（NAS、移动硬盘或本地文件夹）：位置和 `profile/config.json` 的 share_prefix 一样就不用设置。不一样时：
    `publish.py config --share-root "Z:\"`（换成实际位置，指到 share_prefix 对应的那一层）
 5. **写上名字**：`publish.py config --name 你的名字`。飞书里会记是谁提交的。
 6. `publish.py doctor`，五项都打勾就能用了。

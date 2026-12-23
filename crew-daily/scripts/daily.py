@@ -122,9 +122,9 @@ def copy_checked(src, dst, sha):
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
         if sha_of(dst) == sha: return
-        raise Stop(f"共享盘上已有同名但内容不同的文件 {dst}，没有覆盖")
+        raise Stop(f"素材盘上已有同名但内容不同的文件 {dst}，没有覆盖")
     t = dst.with_name(dst.name + ".part"); shutil.copyfile(src, t)
-    if sha_of(t) != sha: t.unlink(); raise Stop("复制到共享盘后内容对不上，网络可能断过，再试一次")
+    if sha_of(t) != sha: t.unlink(); raise Stop("复制到素材盘后内容对不上，网络可能断过，再试一次")
     os.replace(t, dst)
 def read_back(rid, want):
     for i in range(4):
@@ -136,14 +136,14 @@ def read_back(rid, want):
 def cmd_register(a):
     x = prepare(a, rows_all())
     if "already" in x: print(f"这条成片已经登记过：编号 {x['already']}，现在是「{x['step']}」。没有重复写。"); return 0
-    print(f"编号：{x['number']}（{'总表已有的行' if x['row'] else '新建一行'}）\n产品：{names()[x['product']]}\n类型：{x['type']}\n台词：{x['script']}\n发布文案会是：{x['caption']}\n成片存到：共享盘 {x['rel']}\n飞书步骤：{P.shown('当前步骤', '待排期')}")
+    print(f"编号：{x['number']}（{'总表已有的行' if x['row'] else '新建一行'}）\n产品：{names()[x['product']]}\n类型：{x['type']}\n台词：{x['script']}\n发布文案会是：{x['caption']}\n成片存到：素材盘 {x['rel']}\n飞书步骤：{P.shown('当前步骤', '待排期')}")
     for p in x["caption_problems"]: print(f"注意，排期时会被拦下：{p}")
     if {"纯实拍": "real", "AI+实拍": "hybrid"}[x["type"]] not in P.cfg()["video_types_on_takeflow"]: print("注意：开头是 AI 画面，排期时会跳过。" + (P.cfg().get("other_channel_note") or ""))
     if x["trial"]: print(f"试跑期：会带上「{TRIAL}」标记，旧的自动排期不会拿走。排期前先运行 release {x['number']}")
     if not a.write: print("\n以上是预览，还没有写。确认后加 --write。"); return 0
     if not P.local().get("name"): raise Stop("先运行 crew-publish 的 publish.py config --name 你的名字")
     root = share_root()
-    if not root.is_dir(): raise Stop(f"共享盘没连上（{root}）")
+    if not root.is_dir(): raise Stop(f"素材盘没连上（{root}）")
     copy_checked(x["video"], root.joinpath(*x["rel"].split("/")), x["sha"])
     p = payload_of(x, P.now_bj()); rid = (x["row"] or {}).get("record_id")
     if rid:

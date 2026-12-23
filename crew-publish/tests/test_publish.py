@@ -57,7 +57,7 @@ class Base(unittest.TestCase):
     def master(self, i, share, **kw):
         no = f"2026122210{i}"; f = share / f"{no}.mp4"; f.write_bytes(b"video%d" % i); sha = hashlib.sha256(f.read_bytes()).hexdigest()
         return {"record_id": f"recM{i}", "脚本编号": no, "主记录": True, "当前步骤": ["待排期"], "脚本产品": ["示例台灯"],
-                "英语脚本": f"This is test sentence number {i} for the caption. Second one.", "成片文件": f"【{no}-F】\nSMB: /Volumes/共享盘名字/{no}.mp4\nSHA256: {sha}", **kw}
+                "英语脚本": f"This is test sentence number {i} for the caption. Second one.", "成片文件": f"【{no}-F】\nSMB: /Volumes/素材盘名字/{no}.mp4\nSHA256: {sha}", **kw}
     def save(self): Path(os.environ["FAKE_DB"]).write_text(json.dumps(self.rows, ensure_ascii=False),encoding="utf8")
     def db(self): return {r["record_id"]: r for r in json.loads(Path(os.environ["FAKE_DB"]).read_text(encoding="utf8"))}
     def plan(self, **k):

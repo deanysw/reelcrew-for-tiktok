@@ -298,7 +298,7 @@ def caption_problems(cap, k, c):
         if m: out.append(f"文案有「{m.group()}」（{c['caption_note']}）")
     return out
 def final_of(r, no):
-    """「成片文件」里本编号最后一版成片：(共享盘路径, SHA256)。"""
+    """「成片文件」里本编号最后一版成片：(素材盘路径, SHA256)。"""
     best = None
     for b in re.split(r"(?=【)", flat(r.get("成片文件"))):
         if f"【{no}-F】" not in b and f"【{no}】" not in b: continue
@@ -306,7 +306,7 @@ def final_of(r, no):
         if a and s: best = (a.group(1).strip(), s.group(1))
     return best
 def local_path(p, c):
-    """飞书里记的是 Mac 上的共享盘路径，换成这台电脑上的位置。"""
+    """飞书里记的是 Mac 上的素材盘路径，换成这台电脑上的位置。"""
     root, pre = local().get("share_root"), c["share_prefix"]
     if root and p.startswith(pre): return Path(root).joinpath(*[x for x in p[len(pre):].split("/") if x])
     return Path(p)
@@ -371,7 +371,7 @@ def build_plan(rows, c, now=None, start=None, only=None, product=None, limit=Non
         elif k is None: pass
         elif not fin: why = "「成片文件」列里没有这条的文件路径和校验码"
         elif hold_reason(no, fin[1], holds): why = hold_reason(no, fin[1], holds)
-        elif file_check and not local_path(fin[0], c).exists(): why = "共享盘上找不到成片：" + str(local_path(fin[0], c))
+        elif file_check and not local_path(fin[0], c).exists(): why = "素材盘上找不到成片：" + str(local_path(fin[0], c))
         else: why = "；".join(dup_reasons(rows, r["record_id"], fin[1], raw, c))
         cap = make_caption(flat(r.get("英语脚本")), k, c) if not why else ""
         if not why: why = "；".join(caption_problems(cap, k, c))
@@ -439,7 +439,7 @@ def print_plan(items, skip, path):
     for x in items: print(f"  {x['number']}  {x['feishu_product']}  {x['seat']}号 @{x['handle']}  LA {x['la']} / 北京 {x['bj']}\n      {x['caption']}")
     if skip:
         g = {}
-        for x in skip: g.setdefault(re.sub(r"[：:].*", "", x["why"]) if x["why"].startswith(("共享盘", "飞书")) else x["why"], []).append(x["number"])
+        for x in skip: g.setdefault(re.sub(r"[：:].*", "", x["why"]) if x["why"].startswith(("素材盘", "飞书")) else x["why"], []).append(x["number"])
         print(f"\n没排 {len(skip)} 条：")
         for w, n in sorted(g.items(), key=lambda kv: -len(kv[1])): print(f"  {len(n)} 条  {w}  （{'、'.join(n[:6])}{'…' if len(n) > 6 else ''}）")
     print(f"\n清单文件：{path}")
@@ -778,7 +778,7 @@ def cmd_doctor(a):
     chk("Python", py, "装 3.9 或更新的 Python")
     chk("飞书", feishu, "检查飞书专用配置和 bind，按 feishu.md 操作")
     chk("TakeFlow", tfc, "装 Node.js 18+ 和 TakeFlow 本地连接器，运行它的一键安装，用你的 TakeFlow 账号登录；连接器不在默认位置时 publish.py config --takeflow <文件夹>")
-    chk("共享盘", share, "先连上共享盘（config.json 的 share_prefix）；Windows 或挂载位置不同时 publish.py config --share-root <这台电脑上的位置>")
+    chk("素材盘", share, "先连上素材盘（config.json 的 share_prefix）；Windows 或挂载位置不同时 publish.py config --share-root <这台电脑上的位置>")
     chk("你的名字", who, "publish.py config --name 你的名字")
     print("\n连接检查通过，尚未验证写权限和真实发布。" if not bad else f"\n还差 {bad} 项。"); return 1 if bad else 0
 

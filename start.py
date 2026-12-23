@@ -6,7 +6,7 @@ os.chdir(root)
 os.umask(0o077)
 p=argparse.ArgumentParser()
 p.add_argument('mode',nargs='?',default='check',choices=['check','profile','install','media-test','share','feishu','write','today'])
-p.add_argument('--root',type=Path,help='共享盘挂载位置，默认用资料夹里的 share_prefix')
+p.add_argument('--root',type=Path,help='素材盘挂载位置，默认用资料夹里的 share_prefix')
 a=p.parse_args()
 def run(*cmd,**kw):
     code=subprocess.call(list(map(str,cmd)),**kw)
@@ -43,7 +43,7 @@ elif a.mode=='media-test':
             run('bash',folder+'/tests/smoke.sh',cwd=d,env=env)
 elif a.mode=='share':
     c=profile();base=Path(a.root or c['share_prefix']).expanduser().resolve()
-    if not base.is_dir():sys.exit(f'打不开 {base}，先连接共享盘，或用 --root 指定位置')
+    if not base.is_dir():sys.exit(f'打不开 {base}，检查 NAS 或硬盘有没有连上，或用 --root 指定位置')
     lib=base/c['library']/'.clipmind'
     if not (lib/'index.json').is_file():sys.exit(f'{lib} 里没有素材索引。确认位置没错；真是新库，再用 ReelCrew 建')
     print('镜头',len(json.loads((lib/'index.json').read_text(encoding='utf8'))['shots']))
