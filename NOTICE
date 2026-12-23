@@ -1,0 +1,9 @@
+ReelCrew Workflow
+Copyright 2026 Dean Yang
+
+本仓库带了两个开源项目的副本，方便离线安装，各自的 LICENSE、NOTICE 都保留在文件夹里：
+- reelcrew/  来自 https://github.com/deanysw/reelcrew ，版本 dfef3dd（0.4.0）
+  改动：skills/content-library/scripts/act.py 出片前可以提醒历史用量；tests/smoke.sh 改用本仓库里的 ClipMind。
+- clipmind/  来自 https://github.com/deanysw/clipmind ，版本 92b2090（0.3.2），代码没有改动。
+
+飞书、TakeFlow、TikTok、Codex 是各自公司的产品，本项目和它们没有隶属关系，也不包含它们的安装程序。

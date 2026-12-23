@@ -1,0 +1,58 @@
+{
+  "_说明": "把 profile.example 复制成 profile 再改。profile 不会进 Git。这里不放密码、密钥、令牌。带下划线开头的是注释。",
+  "feishu": {"base_token": "填多维表格网址里 /base/ 后面那一串", "table_id": "填网址里 table= 后面那一串", "lark_profile": "reelcrew-workflow"},
+  "_fields": "表里的列名和 docs/table.md 不一样时，在这里对应：左边是本工具的叫法，右边是你表里的叫法。",
+  "fields": {},
+  "_options": "单选项叫法不一样时在这里对应，按列写，例如 {\"当前步骤\": {\"待排期\": \"等待发布\"}}。",
+  "options": {},
+  "share_prefix": "/Volumes/共享盘名字",
+  "library": "素材库",
+  "finals_dir": "成片/正式版",
+  "_library_extra_roots": "素材库里的镜头如果引用了共享盘别处的原片，把那些文件夹写进来（相对共享盘）。没有就留空。",
+  "library_extra_roots": [],
+  "_usage_history_dir": "以前用别的工具剪过、有历史用量文件才填（相对共享盘）。没有就留空。",
+  "usage_history_dir": "",
+  "slots_la": ["08:00", "13:00", "18:00"],
+  "per_seat_per_day": 3,
+  "horizon_days": 14,
+  "lead_minutes": 90,
+  "max_per_plan": 21,
+  "_seats": "TakeFlow 坐席号 → 账号。feishu_account 是飞书「发布账号」里的选项名，handle 是 TikTok 账号名（不带 @），products 是这个账号能发的产品代号。",
+  "seats": {
+    "1": {"feishu_account": "示例账号一", "handle": "example_home_1", "products": ["lamp", "lamp-mini"]},
+    "2": {"feishu_account": "示例账号二", "handle": "example_home_2", "products": ["lamp", "lamp-mini"]},
+    "5": {"feishu_account": "示例账号五", "handle": "example_home_3", "products": ["lamp", "lamp-mini"]},
+    "3": {"feishu_account": "示例账号三", "handle": "example_desk_1", "products": ["mug"]}
+  },
+  "never_seats": {"4": "私人账号，不发"},
+  "_video_types_on_takeflow": "real 实拍，hybrid AI开头+实拍，ai 纯AI。没列的类型排期时跳过。",
+  "video_types_on_takeflow": ["real"],
+  "other_channel_note": "这类视频到网页上单独发",
+  "_products": "代号 → 产品。tags 接在文案后面；priority 大的后排；ad_tag 用来从已发布的标题认产品；ad_plan 对应下面 ads.plans 的键，不投广告就不写。",
+  "products": {
+    "lamp": {"name": "示例台灯", "tags": "#ExampleBrand #DeskLamp", "ad_tag": "#DeskLamp", "ad_plan": "lamp"},
+    "lamp-mini": {"name": "示例台灯 Mini", "tags": "#ExampleBrand #LampMini", "ad_tag": "#LampMini", "ad_plan": "lamp", "priority": 1},
+    "mug": {"name": "示例保温杯垫", "tags": "#ExampleBrand #MugWarmer", "ad_tag": "#MugWarmer", "ad_plan": "mug"}
+  },
+  "_product_rules": "按表里的「产品」「商品链接」认产品，从上往下第一条对上的算数。name、name_not 是正则；link、link_not 是「商品链接」的取值。product 写 null 表示要人工确认。",
+  "product_rules": [
+    {"name": "杯垫|mug warmer", "product": "mug"},
+    {"name": "台灯.*mini", "product": "lamp-mini"},
+    {"name": "台灯|lamp", "link": ["旧共用链接"], "product": null, "why": "这个链接以前几款共用，要人工确认是哪款"},
+    {"name": "台灯|lamp", "product": "lamp"}
+  ],
+  "caption_max": 150,
+  "caption_block_patterns": ["\\d+\\s*% ?off", "\\bdiscount\\b", "\\bcoupon\\b", "\\bblack friday\\b", "[$]\\s*\\d"],
+  "caption_note": "折扣、价格先拦下：价格会变，要人核过才能写",
+  "_season": "节日题材排在前面，过了日期就不排。不用就删掉这一项。",
+  "season": {"label": "圣诞", "match": "圣诞|christmas", "last_la_date": "12-25"},
+  "_ads": "TikTok Shop 广告计划。bound 和 added 是飞书「广告绑定情况」「广告素材添加状态」里的选项名。不投广告就删掉这一项。",
+  "ads": {
+    "edit_url": "https://seller-us.tiktok.com/ads-creation/dashboard?mpa=1&shop_region=US&redirect_to=edit&campaign_id={}",
+    "plans": {
+      "lamp": {"label": "示例台灯", "name": "示例计划-台灯", "campaign_id": "填计划 ID", "product_id": "填商品 ID", "bound": "台灯计划", "added": "已添加-台灯计划"},
+      "mug": {"label": "示例保温杯垫", "name": "示例计划-杯垫", "campaign_id": "填计划 ID", "product_id": "填商品 ID", "bound": "杯垫计划", "added": "已添加-杯垫计划"}
+    }
+  },
+  "_legacy_automation": "只有和一套旧的自动发布并行时才加这一项：until 之前，blocked_bj 这段北京时间不让提交，登记的行带「试跑」标记。例：{\"until\": \"2030-01-31\", \"blocked_bj\": [\"15:50\", \"20:30\"], \"note\": \"旧的自动发布还在跑\"}"
+}

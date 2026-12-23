@@ -1,0 +1,91 @@
+"""ClipMind local catalog. Read-only, loopback only, no cloud dependencies."""
+import argparse,json,os,sys,secrets,subprocess,threading,shutil,math
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from urllib.parse import urlsplit
+from functools import lru_cache
+gate=threading.BoundedSemaphore(2)
+page=Path(__file__).with_name('clipmind.html').read_bytes()
+def profile():
+    p=Path(os.environ.get('CREW_PROFILE') or Path(__file__).with_name('profile')).expanduser()/'config.json'
+    return json.loads(p.read_text(encoding='utf8')) if p.is_file() else {}
+def catalog(lib):
+    lib=lib.resolve()
+    idx=json.loads((lib/'.clipmind/index.json').read_text(encoding='utf8'))
+    roots=[lib]+[lib.parent/x for x in profile().get('library_extra_roots',[])]
+    def allowed(rel):
+        if not rel or Path(rel).is_absolute():return False
+        path=Path(os.path.normpath(lib/rel))
+        return any(r in path.parents for r in roots)
+    rows=[];shots=[]
+    for sid,s in idx['shots'].items():
+        if not allowed(s['source']):continue
+        t=s.get('tags') or {}
+        def val(k):
+            v=t.get(k) or ''
+            return ' · '.join(map(str,v)) if isinstance(v,list) else str(v)
+        rows.append([sid,val('product') or '未识别',val('shot_title') or '未命名镜头',val('description'),val('scene'),val('shot_type'),val('risk_status') or '待核',round(s['end']-s['start'],2),' · '.join(filter(None,map(val,['action','selling_points','script_usage','objects','location','people','camera'])))])
+        shots.append(s)
+    if not rows:raise ValueError('没有可展示的镜头')
+    def path(rel,ext):
+        if not allowed(rel):return
+        p=(lib/rel).resolve()
+        if p.suffix.lower() in ext and any(r in p.parents and not r.is_symlink() for r in roots) and p.is_file():return p
+    @lru_cache(maxsize=36)
+    def media(num,kind):
+        s=shots[num]
+        with gate:
+            if kind=='jpg':
+                pic=path(s.get('sheet'),('.jpg','.jpeg'))
+                if pic and 0<pic.stat().st_size<2500000:return pic.read_bytes()
+            src=path(s['source'],('.mov','.mp4','.m4v','.webm','.mkv'))
+            if not src:raise ValueError()
+            start=float(s['start']);length=min(float(s['end'])-start,15)
+            if not (0<=start<1e7 and 0<length<=15):raise ValueError()
+            cmd=['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file','-ss',str(start),'-i',str(src),'-t',str(length),'-an','-threads','2']
+            if kind=='jpg':cmd+=['-frames:v','1','-vf','scale=360:-2','-f','image2pipe','-vcodec','mjpeg']
+            else:cmd+=['-vf','scale=540:960:force_original_aspect_ratio=decrease:force_divisible_by=2','-vcodec','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov','-fs','6000000','-f','mp4']
+            return subprocess.run(cmd+['pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=35,check=True).stdout
+    return json.dumps(rows,ensure_ascii=False).encode(),media,len(rows)
+def serve(lib):
+    data,media,count=catalog(lib)
+    prefix='/'+secrets.token_urlsafe(24)+'/'
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*a):pass
+        def do_GET(self):
+            if self.headers.get('Host')!=self.server.address or not self.path.startswith(prefix) or self.headers.get('Sec-Fetch-Site')=='cross-site':return self.send_error(403)
+            item=urlsplit(self.path).path[len(prefix):]
+            try:
+                if item=='':raw,kind=page,'text/html; charset=utf-8'
+                elif item=='index':raw,kind=data,'application/json'
+                else:
+                    name,suffix=item.split('.')
+                    if suffix not in ('jpg','mp4') or not name.isdecimal() or int(name)>=count:raise ValueError()
+                    raw=media(int(name),suffix)
+                    if not raw:raise ValueError()
+                    kind='image/jpeg' if suffix=='jpg' else 'video/mp4'
+            except (OSError,ValueError,subprocess.SubprocessError):return self.send_error(404)
+            self.send_response(200)
+            for k,v in [('Content-Type',kind),('Content-Length',str(len(raw))),('Cache-Control','no-store'),('Referrer-Policy','no-referrer'),('X-Content-Type-Options','nosniff'),('Content-Security-Policy',"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")]:self.send_header(k,v)
+            self.end_headers()
+            try:self.wfile.write(raw)
+            except OSError:pass
+    httpd=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+    httpd.address='127.0.0.1:'+str(httpd.server_port)
+    return httpd,'http://'+httpd.address+prefix
+if __name__=='__main__':
+    p=argparse.ArgumentParser()
+    p.add_argument('--library',type=Path,help='素材库文件夹（里面有 .clipmind）。不写就用资料夹里配置的共享盘和素材库')
+    p.add_argument('--root',type=Path,help='共享盘挂载位置和资料夹里写的不一样时用')
+    p.add_argument('--no-open',action='store_true')
+    args=p.parse_args()
+    c=profile();root=args.root or c.get('share_prefix')
+    lib=args.library or (Path(root)/c['library'] if root and c.get('library') else None)
+    if not lib:sys.exit('不知道素材库在哪。加 --library 素材库文件夹，或先填好 profile/config.json 的 share_prefix 和 library')
+    try:server,url=serve(lib)
+    except (ValueError,KeyError,OSError,TypeError):sys.exit('素材索引读不了。先确认素材库文件夹能打开、里面有 .clipmind/index.json。')
+    print('在本机 Chrome 打开，按 Control+C 退出',url,flush=True)
+    if not args.no_open and sys.platform=='darwin':subprocess.run(['open','-a','Google Chrome',url])
+    try:server.serve_forever()
+    except KeyboardInterrupt:pass
+    finally:server.server_close()

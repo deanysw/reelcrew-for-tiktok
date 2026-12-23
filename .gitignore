@@ -1,0 +1,7 @@
+# 你自己的账号、产品、表格编号都在这里，不要提交
+/profile/
+/.agents/
+__pycache__/
+.DS_Store
+*.mp4
+*.sqlite3

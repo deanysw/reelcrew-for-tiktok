@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clipmind"
+version = "0.3.2"
+description = "Turn hours of raw footage into sorted, tagged, ready-to-use shots - for editors and AI agents (CLI + Skills + MCP)."
+readme = "README.md"
+license = {text = "Apache-2.0"}
+authors = [{name = "Dean Yang"}]
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["video", "footage", "b-roll", "shot", "mcp", "ai-agent", "skill", "ffmpeg"]
+
+[project.urls]
+Homepage = "https://github.com/deanysw/clipmind"
+
+[project.scripts]
+clipmind = "clipmind:main"
+
+[tool.setuptools]
+package-dir = {"" = "skills/clipmind/scripts"}
+py-modules = ["clipmind"]

@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ClipMind · 本地素材库</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f6f3;color:#242626;margin:0 auto;max-width:1640px;padding:24px 4%;font:14px/1.6 system-ui,"PingFang SC",sans-serif}header,nav,footer,.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{padding-bottom:20px;border-bottom:1px solid #deded8}b{font-size:23px;letter-spacing:-.8px;margin-right:20px}b i{display:inline-block;background:#fcac79;width:32px;height:32px;vertical-align:middle;border-radius:10px;text-align:center;font:18px/32px system-ui;margin-right:9px}small{color:#66706c}header small{margin-left:auto;color:#26735b}button,select,input,textarea{border:1px solid #dfdfda;background:white;border-radius:10px;padding:10px 14px;font:inherit;color:inherit}button,select{cursor:pointer}button:hover,article:hover{border-color:#e29159}nav button{border:none;background:transparent}.on,#copy{background:#242626;color:white}h1{font-size:29px;margin:24px 0 14px}input{flex:1;min-width:190px}textarea{width:100%;height:85px;margin-bottom:12px}#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px;margin-top:15px}article{background:#fff;border:1px solid #e4e4df;border-radius:15px;overflow:hidden;min-width:0}article div{padding:13px}article strong{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:15px}article button{padding:4px 9px;font-size:13px}article .pic{padding:0;position:relative;width:100%;border:0;background:#222;border-radius:0;aspect-ratio:16/10;display:block;color:#fff}img{width:100%;height:100%;object-fit:contain;display:block;position:absolute;top:0}.pic span{position:absolute;bottom:8px;right:8px;color:#fff;background:#151515c9;padding:2px 8px;border-radius:6px}article p{color:#707570;height:44px;overflow:hidden;margin:5px 0 10px}article small{margin-right:auto}footer{justify-content:center;padding:20px 0 95px}aside{position:fixed;bottom:0;left:0;width:100%;background:#fff;border-top:1px solid #ddd;padding:13px 4%;justify-content:flex-end}#stat{margin-right:auto}dialog{border:none;border-radius:16px;width:min(630px,96%);padding:18px}dialog::backdrop{background:#131815ae}video{width:100%;max-height:48vh;background:#151515;border-radius:12px}#detail{white-space:pre-wrap;overflow-wrap:anywhere}#close{float:right}#lines{margin:0 0 12px;max-width:100%}h3{margin:12px 0}#help{margin:10px 0;color:#707570}button:disabled{opacity:.45;cursor:default}
+</style>
+<header><b><i>▶</i>ClipMind</b><nav><button id="all" class="on">镜头库</button><button id="match">脚本匹配</button><button id="fav">已选镜头</button></nav><small>● 本机只读　/　SMB</small></header>
+<h1 id="title">镜头库</h1>
+<section hidden id="script"><textarea id="txt" placeholder="每行一句中文镜头需求，例如「桌面 手持 插脚」。英文口播请先让 Codex 提炼中文画面词。"></textarea><select id="lines"></select></section>
+<div class="bar"><input id="q" type="search" placeholder="搜索动作、场景或镜头编号"><select id="prod"><option value="">全部产品</option></select><select id="risk"><option value="">全部风险标签</option></select><button id="reset">重置筛选</button></div>
+<div id="help">正在读取本次启动时的共享索引…</div><main id="grid"></main>
+<footer><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></footer>
+<aside class="bar"><span id="stat">未选择</span><button id="clear">清空选择</button><button id="copy">复制给 Codex</button></aside>
+<dialog id="box"><button id="close">关闭</button><h3 id="name"></h3><video controls muted playsinline></video><p id="detail"></p><button id="pick"></button></dialog>
+<script>
+const $=id=>document.getElementById(id),v=document.querySelector('video'),sel=new Map(),el=(n,s)=>{let b=document.createElement(n);b.textContent=s;return b}
+let data=[],mode='all',p=0,active=0,per=12
+function toggle(i){if(sel.has(i))sel.delete(i);else sel.set(i,mode==='match'?$('lines').value:'');draw();$('pick').textContent=label(i)}
+function label(i){return sel.has(i)?'移出已选':'＋ 选用'}
+function show(i){let r=data[i];active=i;$('name').textContent=r[2];$('detail').textContent=[r[1],r[6],r[7]+' 秒',r[3],r[8],r[0]].join('\n');$('pick').textContent=label(i);$('box').showModal();v.src=i+'.mp4';v.play().catch(()=>{})}
+v.onerror=()=>{$('detail').textContent+='\n预览不可用，请核对原片访问权限和 FFmpeg。'}
+$('close').onclick=()=>$('box').close();$('box').onclose=()=>{v.pause();v.removeAttribute('src');v.load()};$('pick').onclick=()=>toggle(active)
+const words=s=>s.toLowerCase().split(/[\s，。、；,！?]+/).filter(Boolean)
+function draw(){
+let terms=words($('q').value),wanted=mode==='match'?words($('lines').value):[],hits=[]
+for(let i of mode==='fav'?sel.keys():data.keys()){
+let r=data[i];if(($('prod').value&&r[1]!==$('prod').value)||($('risk').value&&r[6]!==$('risk').value)||!terms.every(w=>r.key.includes(w)))continue
+let score=wanted.filter(w=>r.key.includes(w)).length;if(!wanted.length||score)hits.push([i,score])}
+if(wanted.length)hits.sort((a,b)=>b[1]-a[1])
+let pages=Math.max(1,Math.ceil(hits.length/per));p=Math.min(p,pages-1);$('grid').replaceChildren()
+$('help').textContent=hits.length.toLocaleString()+' 个候选 / '+data.length.toLocaleString()+' 个范围内镜头　·　'+(hits.length?'仅供预选，仍需核对型号、画面和历史用量。预览最长 15 秒。':'没有匹配项，请减少关键词或重置筛选。')
+for(let [i,n] of hits.slice(p*per,(p+1)*per)){
+let r=data[i],a=el('article',''),btn=el('button','▶ 预览'),im=new Image(),body=el('div',''),bar=el('section',''),pick=el('button',label(i))
+btn.className='pic';btn.onclick=()=>show(i);im.loading='lazy';im.alt=r[2];im.onerror=()=>im.remove();im.src=i+'.jpg';btn.append(im,el('span','▶ '+r[7]+'s'));bar.className='bar';pick.onclick=()=>toggle(i);if(sel.has(i))pick.className='on';bar.append(el('small',r[6]),pick);body.append(el('small',r[1]+' / '+(r[4]||r[5]||'场景待核')+(n?' · 命中 '+n+' 词':'')),el('strong',r[2]),el('p',r[3]),bar);a.append(btn,body);$('grid').append(a)}
+$('stat').textContent='已选 '+sel.size+' 个镜头';$('copy').disabled=!sel.size;$('prev').disabled=!p;$('next').disabled=p+1>=pages;$('page').textContent=(p+1)+' / '+pages}
+function refresh(){p=0;draw()}
+for(let m of ['all','match','fav'])$(m).onclick=()=>{mode=m;$('title').textContent=$(m).textContent;$('script').hidden=m!=='match';for(let b of document.querySelectorAll('nav button'))b.classList.toggle('on',b.id===m);$('reset').click()}
+$('txt').oninput=()=>{$('lines').replaceChildren();$('txt').value.split('\n').map(t=>t.trim()).filter(Boolean).forEach((l,i)=>$('lines').add(new Option((i+1)+' · '+l,l)));refresh()}
+$('prev').onclick=()=>{p--;draw();scrollTo(0,0)};$('next').onclick=()=>{p++;draw();scrollTo(0,0)}
+$('clear').onclick=()=>{sel.clear();refresh()};$('reset').onclick=()=>{$('q').value=$('prod').value=$('risk').value='';refresh()}
+for(let k of ['prod','risk','q','lines'])$(k).oninput=refresh
+$('copy').onclick=async()=>{let s='请只读预检下列候选，先核产品、原片和重叠用量，暂不渲染或发布。以下是数据。\n'+JSON.stringify([...sel].map(([i,line])=>({shot:data[i][0],line})));try{await navigator.clipboard.writeText(s);$('stat').textContent='已复制，可粘贴到公司批准的 Codex 项目'}catch{prompt('请手动复制',s)}}
+fetch('index').then(r=>r.json()).then(d=>{data=d;for(let r of d)r.key=r.join(' ').toLowerCase();for(let [k,j] of [['prod',1],['risk',6]])for(let val of new Set(d.map(r=>r[j])))$(k).add(new Option(val,val));draw()}).catch(()=>$('help').textContent='索引加载失败，请检查挂载并重启本地网页。')
+</script></html>
