@@ -17,7 +17,7 @@ import argparse, csv, datetime as dt, functools, hashlib, json, os, re, shutil, 
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-HOME = Path(os.environ.get("CREW_HOME", str(Path.home() / ".reelcrew-workflow")))
+HOME = Path(os.environ.get("CREW_HOME", str(Path.home() / ".reelcrew-for-tiktok")))
 LOCAL = HOME / "local.json"
 BJ = dt.timezone(dt.timedelta(hours=8))
 ACTIVE = ("已定时", "已发布")
@@ -93,7 +93,7 @@ def lark_bin():
         e = Path(b).parent / "node_modules" / "@larksuite" / "cli" / "bin" / "lark-cli.exe"
         if e.exists(): b = e
     return str(b)
-def lark_profile(): return cfg()["feishu"].get("lark_profile") or "reelcrew-workflow"
+def lark_profile(): return cfg()["feishu"].get("lark_profile") or "reelcrew-for-tiktok"
 # 代码里用一套固定的列名和选项名；你的表叫法不同，在 config.json 的 fields 和 options 里对应，只在读写飞书这一层换。
 def col(name): return cfg()["fields"].get(name, name)
 def shown(field, value): return cfg()["options"].get(field, {}).get(value, value)
@@ -211,7 +211,7 @@ class TakeFlow:
         self.p = subprocess.Popen([str(node), str(takeflow_server())], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1)
         self.q = queue.Queue(); self.n = 0
         threading.Thread(target=self._read, daemon=True).start()
-        self._rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "reelcrew-workflow", "version": "1"}}, 60)
+        self._rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "reelcrew-for-tiktok", "version": "1"}}, 60)
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
     def _read(self):
         for l in self.p.stdout:

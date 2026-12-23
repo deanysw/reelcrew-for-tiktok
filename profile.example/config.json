@@ -1,6 +1,6 @@
 {
   "_说明": "把 profile.example 复制成 profile 再改。profile 不会进 Git。这里不放密码、密钥、令牌。带下划线开头的是注释。",
-  "feishu": {"base_token": "填多维表格网址里 /base/ 后面那一串", "table_id": "填网址里 table= 后面那一串", "lark_profile": "reelcrew-workflow"},
+  "feishu": {"base_token": "填多维表格网址里 /base/ 后面那一串", "table_id": "填网址里 table= 后面那一串", "lark_profile": "reelcrew-for-tiktok"},
   "_fields": "表里的列名和 docs/table.md 不一样时，在这里对应：左边是本工具的叫法，右边是你表里的叫法。",
   "fields": {},
   "_options": "单选项叫法不一样时在这里对应，按列写，例如 {\"当前步骤\": {\"待排期\": \"等待发布\"}}。",

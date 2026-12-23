@@ -62,6 +62,6 @@ else:
         if input('表格管理员同意你新增和更新记录，才输入 WRITE：')!='WRITE':sys.exit('取消')
         scopes+=' base:record:create base:record:update'
     print('只用本人账号。核对企业、应用与权限，不符就取消。')
-    run('lark-cli','--profile',profile()['feishu'].get('lark_profile') or 'reelcrew-workflow','auth','login','--scope',scopes)
+    run('lark-cli','--profile',profile()['feishu'].get('lark_profile') or 'reelcrew-for-tiktok','auth','login','--scope',scopes)
     py(pub,'bind')
     print('已绑定。可以运行 python3 start.py today 做只读验证，未测试写入。')

@@ -2,15 +2,15 @@
 
 每个人用自己的飞书号登录，不要复制别人电脑上的登录，也不要借别人的密钥。
 
-先问飞书管理员：公司有没有批准好的应用可以用。有就用现成的，配置名叫 reelcrew-workflow。没有再自己建：
+先问飞书管理员：公司有没有批准好的应用可以用。有就用现成的，配置名叫 reelcrew-for-tiktok。没有再自己建：
 
-    lark-cli config init --new --name reelcrew-workflow
+    lark-cli config init --new --name reelcrew-for-tiktok
 
 公司要求审批的话，等管理员通过。另外请表格管理员给你的飞书号加「可编辑」。不要把密码、密钥、验证码发给 AI。配置名想换，改 `profile/config.json` 的 lark_profile。
 
 1. 在本人终端申请读取权限，核对企业和授权页。
 
-    lark-cli --profile reelcrew-workflow auth login --scope "base:field:read base:table:read base:record:read"
+    lark-cli --profile reelcrew-for-tiktok auth login --scope "base:field:read base:table:read base:record:read"
 
 2. 在 crew-publish/scripts 目录运行以下命令，核对本人姓名与企业。只在配置中记录本机身份摘要和署名，飞书凭据由 CLI 管理。共享电脑请用不同系统用户。
 
@@ -19,14 +19,14 @@
 
 3. 要登记和排期，再加写入权限：
 
-    lark-cli --profile reelcrew-workflow auth login --scope "base:record:create base:record:update"
+    lark-cli --profile reelcrew-for-tiktok auth login --scope "base:record:create base:record:update"
 
 4. 登录失效时重走本人授权，换人重新绑定。飞书发布状态改为已发布可能触发群卡片。写入超时先查原行，不重建。
 
 ## 报错怎么看
 |看到|怎么办|
 |---|---|
-|专用飞书身份未配置|还没建好 reelcrew-workflow 配置，或本人没登录。先做第 1、2 步|
+|专用飞书身份未配置|还没建好 reelcrew-for-tiktok 配置，或本人没登录。先做第 1、2 步|
 |未绑定或飞书身份已变更|本人在终端重跑 `python3 publish.py bind`|
 |应用待审批、不可用|找飞书管理员通过|
 |缺少 scope，并点名 `base:…`|读权限重跑第 1 步，写权限重跑第 3 步|

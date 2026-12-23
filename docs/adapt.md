@@ -26,7 +26,7 @@
 CREW_PROFILE=/路径/客户A的资料夹 python3 start.py today
 ```
 
-资料夹能分开，**本机的登录绑定和提交记录目前是共用的**（在 `~/.reelcrew-workflow`）。不同业务再用 `CREW_HOME` 指定不同的文件夹。
+资料夹能分开，**本机的登录绑定和提交记录目前是共用的**（在 `~/.reelcrew-for-tiktok`）。不同业务再用 `CREW_HOME` 指定不同的文件夹。
 
 ## 能接什么工具
 

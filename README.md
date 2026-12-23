@@ -1,5 +1,5 @@
-# ReelCrew Workflow
-**一整套短视频工作流：从写稿、剪辑，一直管到发布和加广告。**
+# ReelCrew for TikTok
+**一整套 TikTok 短视频工作流：从写稿、剪辑，一直管到发布和加广告。**
 
 只想写稿、配音、剪辑，用 [ReelCrew](https://github.com/deanysw/reelcrew) 就够了。还要排期、定时发布、核对结果，用这个，ReelCrew 已经带在里面，不用再装。
 
