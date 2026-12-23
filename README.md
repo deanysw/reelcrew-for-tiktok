@@ -30,6 +30,7 @@ python3 start.py check        # 看缺什么
 python3 start.py install      # 跑离线测试，把技能装到这个文件夹里
 python3 start.py media-test   # 用合成视频走一遍剪辑
 python3 start.py profile      # 生成资料夹 profile/
+python3 start.py table        # 检查飞书表格满不满足（要先登录飞书）
 ```
 
 ## 资料夹：你自己的信息都放这里
@@ -42,7 +43,7 @@ python3 start.py profile      # 生成资料夹 profile/
 
 不是卖货，或者不用飞书、不发 TikTok？看 [换成别的业务](docs/adapt.md)。
 
-飞书表要有哪些列，见 [docs/table.md](docs/table.md)。你的表列名不一样也行，在 `config.json` 里对应。
+飞书表要有哪些列，见 [docs/table.md](docs/table.md)。表是空白的，或者列名不一样，运行 `python3 start.py table`：先检查，不满足再给你看要补什么，同意了才动。
 密码、密钥、令牌不要写进来，登录都由各工具自己保管。
 
 ## 平时怎么说

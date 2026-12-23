@@ -1,5 +1,5 @@
 """python3 tests/test_publish.py —— 全部用假的飞书和假的 TakeFlow，不连网、不碰真实数据。"""
-import datetime as dt, hashlib, json, os, stat, sys, tempfile, unittest
+import contextlib, datetime as dt, hashlib, io, json, os, stat, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path.insert(0, str(ROOT / "scripts"))
 TMP = Path(tempfile.mkdtemp()); os.environ["CREW_HOME"] = str(TMP / "home")
@@ -21,6 +21,11 @@ elif a[1] == "+record-upsert":
     if "--record-id" in a: r = next(r for r in rows if r["record_id"] == o("--record-id")); r.update(v)
     else: r = {"record_id": "recNEW%%d" %% len(rows), **v}; rows.append(r)
     json.dump(rows, open(db, "w"), ensure_ascii=False); print(json.dumps({"ok": True, "data": {"record": {"record_id_list": [r["record_id"]]}}}))
+elif a[1] == "+field-list":
+    x = json.load(open(db + ".fields")); n = int(o("--offset")); print(json.dumps({"ok": True, "data": {"fields": x[n:n + 100], "total": len(x)}}))
+elif a[1] == "+field-create":
+    x = json.load(open(db + ".fields")); new = json.loads(o("--json")); keep = new[:int(os.environ.get("FAKE_CREATE_MAX", 99))]
+    json.dump(x + keep, open(db + ".fields", "w")); print(json.dumps({"ok": len(keep) == len(new), "data": {}})); sys.exit(len(keep) != len(new))
 ''' % sys.executable
 
 class FakeTF:
@@ -53,7 +58,11 @@ class Base(unittest.TestCase):
         P.save_json(P.LOCAL, {"name": "测试", "lark": str(self.d / "lark-cli"), "share_root": str(share)}); os.environ["FAKE_DB"] = str(self.d / "db.json")
         self.rows = [self.master(i, share) for i in (1, 2, 3)]; self.save(); self.tf = FakeTF(); P.TakeFlow = lambda: self.tf
         P.time.sleep = lambda *_: None; c = json.loads(json.dumps(P.read_cfg.__wrapped__(P.profile_dir() / "config.json", 0))); c["legacy_automation"] = {}; P.cfg = lambda: c; self.c = c
-        P.load_holds = lambda: {}
+        P.load_holds = lambda: {}; self.fields([P.FT.definition(P, c, k, k) for k in P.FT.SPEC])
+    def fields(self, x=None):
+        f = Path(os.environ["FAKE_DB"] + ".fields")
+        if x is not None: f.write_text(json.dumps(x))
+        return json.loads(f.read_text())
     def master(self, i, share, **kw):
         no = f"2026122210{i}"; f = share / f"{no}.mp4"; f.write_bytes(b"video%d" % i); sha = hashlib.sha256(f.read_bytes()).hexdigest()
         return {"record_id": f"recM{i}", "脚本编号": no, "主记录": True, "当前步骤": ["待排期"], "脚本产品": ["示例台灯"],
@@ -97,6 +106,7 @@ class Profile(Base):
         """表里的列名、选项名不一样：读进来换成固定叫法，写回去换成表里的叫法。"""
         self.c["fields"] = {"主记录": "Main", "成片文件": "Final"}; self.c["options"] = {"当前步骤": {"待排期": "Ready", "已排期": "Queued"}}
         for r in self.rows: r["Main"] = r.pop("主记录"); r["Final"] = r.pop("成片文件"); r["当前步骤"] = ["Ready"]
+        self.fields([P.FT.definition(P, self.c, k, P.col(k)) for k in P.FT.SPEC])
         self.save(); p, items, _ = self.plan(); self.assertEqual(len(items), 3)
         self.assertEqual(self.run_("submit", p, "--confirm", P.code_of(items)), 0); self.assertEqual(self.db()["recM1"]["当前步骤"], ["Queued"]); self.assertNotIn("主记录", str(self.db()))
     def test_rules(self):
@@ -167,4 +177,61 @@ class Verify(Base):
         self.assertEqual(self.run_("requeue", rid), 2); self.assertEqual(self.run_("requeue", rid, "--profile-checked"), 0)
         self.assertEqual(self.db()["recM1"]["当前步骤"], ["待排期"]); p, items, _ = self.plan(); self.assertEqual(len(items), 1)
         self.assertEqual(self.run_("submit", p, "--confirm", P.code_of(items)), 0); self.assertEqual(len(self.tf.tasks), 4); self.assertIn("20261222101-F2", self.tf.folders)
+class Table(Base):
+    """先检查再动手：满足就不动；空白表建列；叫法不同对上；拿不准的停下来问。"""
+    def setUp(self):
+        super().setUp(); pf = self.d / "profile"; pf.mkdir(); src = (P.profile_dir() / "config.json").read_text(encoding="utf-8")
+        for a, b in (("填多维表格网址里 /base/ 后面那一串", "bas1"), ("填网址里 table= 后面那一串", "tbl1"), ("示例", "")): src = src.replace(a, b)
+        (pf / "config.json").write_text(src, encoding="utf-8"); self.pf = pf; self.old = (P.profile_dir, P.cfg); P.profile_dir = lambda: pf
+        P.cfg = lambda: P.read_cfg.__wrapped__(pf / "config.json", 0); self.addCleanup(self.back); os.environ.pop("FAKE_CREATE_MAX", None); self.full()
+    def back(self): P.profile_dir, P.cfg = self.old; os.environ.pop("FAKE_CREATE_MAX", None)
+    def full(self): self.fields([P.FT.definition(P, P.cfg(), k, k) for k in P.FT.SPEC])
+    def go(self, *a):
+        o = io.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(o): rc = self.run_("table", *a)
+        return rc, o.getvalue()
+    def edit(self, name, /, **kw): self.fields([{**x, **kw} if x["name"] == name else x for x in self.fields()])
+    def state(self): return self.fields(), (self.pf / "config.json").read_text(encoding="utf-8")
+    def test_satisfied_changes_nothing(self):
+        b = self.state()
+        for a in ([], ["--write"]): rc, o = self.go(*a); self.assertEqual(rc, 0, o); self.assertIn("什么都不用改", o); self.assertEqual(self.state(), b)
+    def test_blank(self):
+        self.fields([{"name": "文本", "type": "text"}, {"name": "单选", "type": "select", "multiple": False, "options": []}, {"name": "附件", "type": "attachment"}]); b = self.state()
+        rc, o = self.go(); self.assertEqual(rc, 1); self.assertIn("空白表", o); self.assertEqual(self.state(), b)
+        rc, o = self.go("--write"); self.assertEqual(rc, 0, o); f = {x["name"]: x for x in self.fields()}; self.assertEqual(len(f), 3 + len(P.FT.SPEC)); self.assertEqual(f["关联脚本"]["link_table"], "tbl1")
+        self.assertIn("待排期", [x["name"] for x in f["当前步骤"]["options"]]); self.assertTrue(f["广告绑定情况"]["multiple"]); self.assertEqual(self.go()[0], 0)
+    def test_other_names(self):
+        self.edit("当前步骤", name="状态", options=[{"name": x} for x in ("待剪辑", "人工剪辑", "待发布", "定时", "已发布", "别的")]); self.edit("英语脚本", name="英文脚本"); b = self.state()
+        rc, o = self.go(); self.assertEqual(rc, 1); self.assertIn("你的「状态」当作「当前步骤」", o); self.assertEqual(self.state(), b)
+        rc, o = self.go("--write"); self.assertEqual(rc, 0, o); c = P.cfg(); self.assertEqual(c["fields"], {"当前步骤": "状态", "英语脚本": "英文脚本"})
+        self.assertEqual(c["options"]["当前步骤"], {"待排期": "待发布", "已排期": "定时"}); self.assertEqual(self.fields(), b[0])   # 原表一个字没动
+        a, z = json.loads(b[1]), json.loads(self.state()[1]); self.assertEqual({k: v for k, v in a.items() if k not in ("fields", "options")}, {k: v for k, v in z.items() if k not in ("fields", "options")})
+    def test_ask_when_two_look_alike(self):
+        self.edit("当前步骤", name="状态"); self.fields(self.fields() + [{**next(x for x in self.fields() if x["name"] == "状态"), "name": "进度"}]); b = self.state()
+        rc, o = self.go("--write"); self.assertEqual(rc, 2, o); self.assertIn("要问用户", o); self.assertEqual(self.state(), b)
+        self.assertEqual(self.go("--map", "当前步骤=进度", "--write")[0], 0); self.assertEqual(P.cfg()["fields"], {"当前步骤": "进度"})
+    def test_similar_name_is_asked_not_guessed(self):
+        self.edit("参考视频", name="参考视频（选填）"); b = self.state(); rc, o = self.go("--write"); self.assertEqual(rc, 2, o); self.assertIn("「参考视频」对应哪一列", o); self.assertEqual(self.state(), b)
+        rc, o = self.go("--map", "参考视频=参考视频", "--write"); self.assertEqual(rc, 0, o); self.assertIn("参考视频", [x["name"] for x in self.fields()])
+    def test_wrong_type_never_converted(self):
+        self.edit("脚本编号", type="auto_number"); b = self.state(); rc, o = self.go("--write"); self.assertEqual(rc, 2, o); self.assertIn("类型不对", o); self.assertEqual(self.state(), b)
+        rc, o = self.go("--map", "脚本编号=脚本编号（文本）", "--write"); self.assertEqual(rc, 0, o); self.assertEqual(self.fields()[:len(b[0])], b[0]); self.assertEqual(P.cfg()["fields"]["脚本编号"], "脚本编号（文本）")
+    def test_link_to_other_table(self):
+        self.edit("关联脚本", link_table="tblOther"); self.assertIn("类型不对", self.go()[1])
+    def test_missing_option_reported_not_written(self):
+        self.edit("发布账号", options=[{"name": "账号一"}]); b = self.state(); rc, o = self.go("--write"); self.assertEqual(rc, 1, o); self.assertIn("手动加上：账号二", o); self.assertEqual(self.state()[0], b[0])
+        self.assertIn("缺选项", self.err(lambda: P.FT.require(P, ["发布账号"]))); P.FT.require(P, ["备注"])
+    def err(self, f):
+        with self.assertRaises(P.Stop) as e: f()
+        return str(e.exception)
+    def test_partial_create_resumes(self):
+        self.fields([{"name": "文本", "type": "text"}]); os.environ["FAKE_CREATE_MAX"] = "4"; rc, o = self.go("--write"); self.assertEqual(rc, 2); self.assertIn("base:field:create", o); self.assertEqual(len(self.fields()), 5)
+        del os.environ["FAKE_CREATE_MAX"]; rc, o = self.go("--write"); self.assertEqual(rc, 0, o); n = [x["name"] for x in self.fields()]; self.assertEqual(len(n), len(set(n)))
+    def test_example_config_refused(self):
+        P.cfg = self.old[1]; b = self.fields(); rc, o = self.go("--write"); self.assertEqual(rc, 2); self.assertIn("没填", o); self.assertEqual(self.fields(), b)
+
+class Gate(Base):
+    def test_submit_stops_before_takeflow(self):
+        p, items, _ = self.plan(); self.fields([x for x in self.fields() if x["name"] != "发布时间说明"])
+        self.assertEqual(self.run_("submit", p, "--confirm", P.code_of(items)), 2); self.assertEqual(self.tf.tasks, {}); self.assertEqual(self.tf.calls, [])
 if __name__ == "__main__": unittest.main(argv=[sys.argv[0]])

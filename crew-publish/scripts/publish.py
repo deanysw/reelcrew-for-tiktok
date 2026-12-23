@@ -6,6 +6,7 @@
   publish.py config [--share-root 路径] [--takeflow 路径] [--lark 路径] [--name 你的名字]
   publish.py plan [--max N] [--product 产品代号] [--only 编号,编号] [--start YYYY-MM-DD] [--no-file-check]   只读，出排期表
   publish.py show <plan.json>                         改过清单后重新检查，给出新确认码
+  publish.py table [--map 本工具的列=你的列] [--map-option 列:选项=你的选项] [--write]     先检查飞书表格满不满足；加 --write 才新建缺的列、记下对应关系
   publish.py submit <plan.json> --confirm <确认码> [--only 编号,编号]     真的定时（TakeFlow + 飞书）
   publish.py verify [--days 14] [--write]             到点的查有没有公开；--write 把唯一对上的写回「已发布」
   publish.py links <链接或文本文件>... [--write]       把账号主页上的视频链接都给它，按账号和发布时刻自动对到飞书行
@@ -25,6 +26,11 @@ LOCK = "发布提交中"
 TT = re.compile(r"https://www\.tiktok\.com/@([^/\s?]+)/video/(\d+)")
 FIELDS = ["脚本编号", "主记录", "发布情况", "当前步骤", "发布账号", "发布连接", "素材链接", "关联脚本", "成片文件", "产品", "脚本产品",
           "英语脚本", "异常原因", "备注", "商品链接", "参考视频", "发布日期", "发布核验说明", "视频类型", "内容主题", "视频标题"]
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import feishu_table as FT
+M = sys.modules[__name__]
 
 
 class Stop(Exception):
@@ -569,6 +575,7 @@ def cmd_submit(a):
     if bad: raise Stop("清单有问题，一条都没提交：\n  " + "\n  ".join(bad))
     w = legacy_block(c, now_bj())
     if w: raise Stop(w)
+    if todo: FT.require(M, [k for k in FT.SPEC if k not in FT.READ_ONLY and not k.startswith("广告")])   # 先确认写得进飞书，再去 TakeFlow 建任务
     ok, fail = [], []
     with TakeFlow() as tf:
         seats = seat_ids(tf); miss = sorted({str(x["seat"]) for x in items} - set(seats))
@@ -736,6 +743,7 @@ def cmd_config(a):
     for k, v in (("share_root", a.share_root), ("takeflow", a.takeflow), ("lark", a.lark), ("name", a.name), ("node", a.node), ("out", a.out)):
         if v: l[k] = v
     save_json(LOCAL, l); print(json.dumps(l, ensure_ascii=False, indent=1))
+def cmd_table(a): return FT.run(M, a.write, a.map, a.map_option)
 def cmd_doctor(a):
     c = cfg(); bad = 0
     def chk(name, fn, fix):
@@ -746,21 +754,9 @@ def cmd_doctor(a):
         if sys.version_info < (3, 9): raise Stop(sys.version.split()[0])
         return sys.version.split()[0]
     def feishu():
-        d = get_first(); return f"能读视频总表（{d} 个字段）"
-    def get_first():
-        f=[]
-        for _ in range(20):
-            d=lark_json("+field-list","--offset",str(len(f)),"--limit","100")
-            batch=d.get("fields") or d.get("items") or []
-            if not batch:raise Stop("未读取完整字段")
-            f.extend(batch)
-            if not d.get("has_more") and len(f)>=int(d.get("total") or 0):break
-        else:raise Stop("字段列表超出检查上限")
-        names={x.get("name") or x.get("field_name") for x in f}
-        if not f or not any(names): raise Stop("没有可核验的字段")
-        miss = [col(x) for x in FIELDS + ["发布时间说明","标题","广告绑定情况","广告素材添加状态"] if col(x) not in names]
-        if miss: raise Stop("表里缺字段：" + "、".join(miss))
-        return len(f)
+        FT.ready(M, c); r = FT.inspect(M, c, FT.read_fields(M))
+        if not r["ok"]: raise Stop("能读到表格，但列或选项还不满足")
+        return f"能读视频总表，{len(FT.SPEC)} 列的类型和选项都对得上"
     def tfc():
         with TakeFlow() as tf:
             i = tf.call("get_server_info")
@@ -776,7 +772,7 @@ def cmd_doctor(a):
         if not local().get("name"): raise Stop("还没填")
         return local()["name"]
     chk("Python", py, "装 3.9 或更新的 Python")
-    chk("飞书", feishu, "检查飞书专用配置和 bind，按 feishu.md 操作")
+    chk("飞书", feishu, "连不上就按 feishu.md 登录和 bind；列或选项不满足就运行 publish.py table，看缺什么")
     chk("TakeFlow", tfc, "装 Node.js 18+ 和 TakeFlow 本地连接器，运行它的一键安装，用你的 TakeFlow 账号登录；连接器不在默认位置时 publish.py config --takeflow <文件夹>")
     chk("素材盘", share, "先连上素材盘（config.json 的 share_prefix）；Windows 或挂载位置不同时 publish.py config --share-root <这台电脑上的位置>")
     chk("你的名字", who, "publish.py config --name 你的名字")
@@ -793,6 +789,7 @@ def main(argv=None):
     flag = {"action": "store_true"}
     add("doctor", cmd_doctor)
     add("bind", cmd_bind)
+    add("table", cmd_table, ("--write", flag), ("--map", {"action": "append"}), ("--map-option", {"action": "append"}))
     add("config", cmd_config, *[(x, {}) for x in ("--share-root", "--takeflow", "--lark", "--name", "--node", "--out")])
     add("plan", cmd_plan, ("--max", {"type": int}), ("--product", {}), ("--only", {}), ("--start", {}), ("--no-file-check", flag))
     add("show", cmd_show, ("plan", {}))

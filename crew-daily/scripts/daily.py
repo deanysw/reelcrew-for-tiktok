@@ -142,10 +142,11 @@ def cmd_register(a):
     if x["trial"]: print(f"试跑期：会带上「{TRIAL}」标记，旧的自动排期不会拿走。排期前先运行 release {x['number']}")
     if not a.write: print("\n以上是预览，还没有写。确认后加 --write。"); return 0
     if not P.local().get("name"): raise Stop("先运行 crew-publish 的 publish.py config --name 你的名字")
+    p = payload_of(x, P.now_bj()); P.FT.require(P, list(p))
     root = share_root()
     if not root.is_dir(): raise Stop(f"素材盘没连上（{root}）")
     copy_checked(x["video"], root.joinpath(*x["rel"].split("/")), x["sha"])
-    p = payload_of(x, P.now_bj()); rid = (x["row"] or {}).get("record_id")
+    rid = (x["row"] or {}).get("record_id")
     if rid:
         now_step = flat(P.get(rid, "当前步骤").get("当前步骤"))
         if now_step not in STEPS_OK: raise Stop(f"刚刚有人把 {x['number']} 改成了「{now_step}」，没有写")
@@ -201,6 +202,7 @@ def cmd_ads_done(a):
     for x in hit: print(f"  @{x['handle']}  {x['vid']}  → 飞书填「{plans[x['plan']]['bound']}」")
     for v in sorted(miss): print(f"  ？ {v} 不在待加清单里（可能已经回填过，或还没写成「已发布」）")
     if not a.write: print("\n还没写回飞书。确认后台已经加好，再加 --write。"); return 0
+    if hit: P.FT.require(P, ["广告绑定情况", "广告素材添加状态"])
     bad = 0
     for x in hit:
         p = plans[x["plan"]]; want = {"广告绑定情况": sorted({*x["bound"], p["bound"]}), "广告素材添加状态": sorted({*x["added"], p["added"]})}

@@ -5,8 +5,11 @@ root=Path(__file__).resolve().parent
 os.chdir(root)
 os.umask(0o077)
 p=argparse.ArgumentParser()
-p.add_argument('mode',nargs='?',default='check',choices=['check','profile','install','media-test','share','feishu','write','today'])
+p.add_argument('mode',nargs='?',default='check',choices=['check','profile','install','media-test','share','feishu','write','today','table'])
 p.add_argument('--root',type=Path,help='素材盘挂载位置，默认用资料夹里的 share_prefix')
+p.add_argument('--write',action='store_true',help='table：新建缺的列、记下对应关系')
+p.add_argument('--map',action='append',default=[],help='table：本工具的列=你的列')
+p.add_argument('--map-option',action='append',default=[],help='table：列:选项=你的选项')
 a=p.parse_args()
 def run(*cmd,**kw):
     code=subprocess.call(list(map(str,cmd)),**kw)
@@ -52,6 +55,8 @@ elif a.mode=='share':
     if c.get('usage_history_dir'):
         found=sorted(v.parent.name for v in (base/c['usage_history_dir']).glob('*/verification.json'))
         print('历史用量文件',found[-1] if found else '没找到，出片时会提示')
+elif a.mode=='table':
+    py(pub,'table',*(['--write'] if a.write else []),*(y for x in a.map for y in ('--map',x)),*(y for x in a.map_option for y in ('--map-option',x)))
 elif a.mode=='today':
     py('crew-daily/scripts/daily.py','today')
 else:

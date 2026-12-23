@@ -21,6 +21,10 @@
 
     lark-cli --profile reelcrew-for-tiktok auth login --scope "base:record:create base:record:update"
 
+   表是空白的、缺列或叫法不同，先看 `python3 start.py table` 的预览。要让它建列，再加建列权限，然后运行 `python3 start.py table --write`：
+
+    lark-cli --profile reelcrew-for-tiktok auth login --scope "base:field:create"
+
 4. 登录失效时重走本人授权，换人重新绑定。飞书发布状态改为已发布可能触发群卡片。写入超时先查原行，不重建。
 
 ## 报错怎么看
@@ -30,6 +34,7 @@
 |未绑定或飞书身份已变更|本人在终端重跑 `python3 publish.py bind`|
 |应用待审批、不可用|找飞书管理员通过|
 |缺少 scope，并点名 `base:…`|读权限重跑第 1 步，写权限重跑第 3 步|
+|飞书表格还不满足|运行 `python3 start.py table` 看差什么。这次什么都没写|
 |登录正常但读不到表|让总表管理员给你的飞书号加「可编辑」|
 |总表正在被频繁增删|过几分钟再运行|
 |登录过期|约 7 天没用会过期，重跑第 1、3 步|
