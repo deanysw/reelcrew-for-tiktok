@@ -228,7 +228,7 @@ class Table(Base):
         self.fields([{"name": "文本", "type": "text"}]); os.environ["FAKE_CREATE_MAX"] = "4"; rc, o = self.go("--write"); self.assertEqual(rc, 2); self.assertIn("base:field:create", o); self.assertEqual(len(self.fields()), 5)
         del os.environ["FAKE_CREATE_MAX"]; rc, o = self.go("--write"); self.assertEqual(rc, 0, o); n = [x["name"] for x in self.fields()]; self.assertEqual(len(n), len(set(n)))
     def test_example_config_refused(self):
-        P.cfg = self.old[1]; b = self.fields(); rc, o = self.go("--write"); self.assertEqual(rc, 2); self.assertIn("没填", o); self.assertEqual(self.fields(), b)
+        P.cfg = self.old[1]; b = self.fields(); rc, o = self.go("--write"); self.assertEqual(rc, 2); self.assertIn("还不知道用哪张表", o); self.assertEqual(self.fields(), b)
 
 class Gate(Base):
     def test_submit_stops_before_takeflow(self):

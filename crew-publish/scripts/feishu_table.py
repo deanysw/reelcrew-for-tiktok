@@ -79,7 +79,7 @@ def type_ok(name, x, table_id):
     return t == kind
 
 
-def inspect(P, c, fields, maps=None, option_maps=None):
+def inspect(P, c, fields, maps=None, option_maps=None, skip=()):
     """只比较，不写。返回 ok、create（要新建的列）、map（新对上的列）、wrong（类型不对）、options、option_map、ask。"""
     maps = dict(maps or {}); have = dict(c["fields"]); tid = c["feishu"]["table_id"]; need = options_needed(c)
     r = {"create": {}, "map": {}, "wrong": [], "missing_options": {}, "option_map": {}, "ask": {}, "final": {}}
@@ -105,7 +105,7 @@ def inspect(P, c, fields, maps=None, option_maps=None):
         seen[v] = k
     for k, want in need.items():
         real = r["final"].get(k)
-        if real not in fields or fields[real]["type"] != "select" or k in READ_ONLY: continue
+        if real not in fields or fields[real]["type"] != "select" or k in READ_ONLY or k in skip: continue
         x = fields[real]
         if not isinstance(x.get("options"), list):
             d = P.lark_json("+field-get", "--field-id", real); x = d.get("field") or d
@@ -161,9 +161,11 @@ def save_config(P, r):
 
 
 def ready(P, c):
-    """配置还没填好就不要建列，不然会把示例账号写进表里。"""
-    v = [c["feishu"]["base_token"], c["feishu"]["table_id"]] + [s["feishu_account"] for s in c["seats"].values()] + [p["name"] for p in c["products"].values()]
-    if any(str(x).startswith(("填", "示例")) or not x for x in v): raise P.Stop("config.json 里还有没填的地方（表格编号、账号或产品还是示例）。先填好再配置表格")
+    """表格编号没填就没法看。账号和产品还是示例时可以先看，但不能建列，不然示例会写进表里。返回这时先不看选项的列。"""
+    if any(str(x).startswith("填") or not x for x in (c["feishu"]["base_token"], c["feishu"]["table_id"])):
+        raise P.Stop("还不知道用哪张表。把飞书多维表格的网址发给 AI，让它把 /base/ 后面和 table= 后面的两串填进 config.json")
+    v = [s["feishu_account"] for s in c["seats"].values()] + [p["name"] for p in c["products"].values()]
+    return ("脚本产品", "产品", "发布账号", "商品链接", "广告绑定情况", "广告素材添加状态") if any(str(x).startswith("示例") or not x for x in v) else ()
 
 
 def pairs(P, items, sep_key=False):
@@ -177,12 +179,14 @@ def pairs(P, items, sep_key=False):
 
 
 def run(P, write=False, maps=None, option_maps=None):
-    c = P.cfg(); ready(P, c); maps, option_maps = pairs(P, maps), pairs(P, option_maps, True)
-    fields = read_fields(P); r = inspect(P, c, fields, maps, option_maps); show(r, fields)
+    c = P.cfg(); skip = ready(P, c); maps, option_maps = pairs(P, maps), pairs(P, option_maps, True)
+    fields = read_fields(P); r = inspect(P, c, fields, maps, option_maps, skip); show(r, fields)
+    if skip: print("账号和产品还是示例，先只看列，没看这几列的选项。填好后再检查一次")
     if r["ok"]: return 0
     if not write:
         print("\n以上只是检查，什么都没改。" + ("用户同意后加 --write，会新建列、把对应关系写进 config.json。" if r["create"] or r["map"] or r["option_map"] else "")); return 1
     if r["ask"] or r["wrong"]: raise P.Stop("还有拿不准的列，先按上面的提示定下来，再加 --write。这次什么都没改")
+    if skip: raise P.Stop("config.json 里的账号或产品还没填，还是示例。先填好再建列，不然示例会写进表里")
     if r["create"]:
         try: P.lark_json("+field-create", "--json", json.dumps([definition(P, c, k, v) for k, v in r["create"].items()], ensure_ascii=False))
         except P.Stop: pass   # 可能只建成一部分，以重新读到的为准

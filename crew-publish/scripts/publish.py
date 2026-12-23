@@ -748,13 +748,14 @@ def cmd_doctor(a):
     c = cfg(); bad = 0
     def chk(name, fn, fix):
         nonlocal bad
+        if a.only and name != a.only: return
         try: print(f"✓ {name}：{fn()}")
         except Exception as e: bad += 1; print(f"✗ {name}：{str(e).splitlines()[0][:200] if str(e) else type(e).__name__}\n    怎么办：{fix}")
     def py():
         if sys.version_info < (3, 9): raise Stop(sys.version.split()[0])
         return sys.version.split()[0]
     def feishu():
-        FT.ready(M, c); r = FT.inspect(M, c, FT.read_fields(M))
+        r = FT.inspect(M, c, FT.read_fields(M), skip=FT.ready(M, c))
         if not r["ok"]: raise Stop("能读到表格，但列或选项还不满足")
         return f"能读视频总表，{len(FT.SPEC)} 列的类型和选项都对得上"
     def tfc():
@@ -776,6 +777,7 @@ def cmd_doctor(a):
     chk("TakeFlow", tfc, "装 Node.js 18+ 和 TakeFlow 本地连接器，运行它的一键安装，用你的 TakeFlow 账号登录；连接器不在默认位置时 publish.py config --takeflow <文件夹>")
     chk("素材盘", share, "先连上素材盘（config.json 的 share_prefix）；Windows 或挂载位置不同时 publish.py config --share-root <这台电脑上的位置>")
     chk("你的名字", who, "publish.py config --name 你的名字")
+    if a.only: return 1 if bad else 0
     print("\n连接检查通过，尚未验证写权限和真实发布。" if not bad else f"\n还差 {bad} 项。"); return 1 if bad else 0
 
 def main(argv=None):
@@ -787,7 +789,7 @@ def main(argv=None):
         q = s.add_parser(n); q.set_defaults(fn=f)
         for x, kw in args: q.add_argument(x, **kw)
     flag = {"action": "store_true"}
-    add("doctor", cmd_doctor)
+    add("doctor", cmd_doctor, ("--only", {}))
     add("bind", cmd_bind)
     add("table", cmd_table, ("--write", flag), ("--map", {"action": "append"}), ("--map-option", {"action": "append"}))
     add("config", cmd_config, *[(x, {}) for x in ("--share-root", "--takeflow", "--lark", "--name", "--node", "--out")])
