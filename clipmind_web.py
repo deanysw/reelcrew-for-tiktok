@@ -4,14 +4,14 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit
 from functools import lru_cache
-gate=threading.BoundedSemaphore(2)
+gate=threading.BoundedSemaphore(2);pics=threading.BoundedSemaphore(6)
 page=Path(__file__).with_name('clipmind.html').read_bytes()
 def profile():
     p=Path(os.environ.get('CREW_PROFILE') or Path(__file__).with_name('profile')).expanduser()/'config.json'
     return json.loads(p.read_text(encoding='utf8')) if p.is_file() else {}
 EMPTY='还没有镜头。先把素材视频放进素材库文件夹，再让 AI 助手拆镜头、打标签，然后重新打开看板。'
 def notice(text):
-    def media(num,kind):raise ValueError()
+    def media(num,part,kind):raise ValueError()
     return json.dumps({'note':text},ensure_ascii=False).encode(),media,0
 def catalog(lib):
     lib=lib.resolve()
@@ -27,6 +27,10 @@ def catalog(lib):
         if not rel or Path(rel).is_absolute():return False
         path=Path(os.path.normpath(lib/rel))
         return any(r in path.parents for r in roots)
+    used={}
+    try:
+        for plan,sid in {(u.get('plan') or u.get('video'),u['shot']) for u in json.loads((lib/'.clipmind/ledger.json').read_text(encoding='utf8'))['uses']}:used[sid]=used.get(sid,0)+1
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):pass
     rows=[];shots=[]
     for sid,s in idx['shots'].items():
         if not allowed(s['source']):continue
@@ -34,20 +38,33 @@ def catalog(lib):
         def val(k):
             v=t.get(k) or ''
             return ' · '.join(map(str,v)) if isinstance(v,list) else str(v)
-        rows.append([sid,val('product') or '未识别',val('shot_title') or '未命名镜头',val('description'),val('scene'),val('shot_type'),val('risk_status') or '待核',round(s['end']-s['start'],2),' · '.join(filter(None,map(val,['action','selling_points','script_usage','objects','location','people','camera'])))])
+        # 画面预览的排法：ClipMind 自己拆的是一张拼图（短镜头 3 格，长镜头 6 格），外面导入的可能是几张单独的关键帧
+        length=s['end']-s['start'];keys=s.get('keyframes') or [];sheet=str(s.get('sheet') or '')
+        frames=(3 if length<=4 else 6) if sheet.startswith('.clipmind/sheets/') else -max(1,min(len(keys),9))
+        usage=t.get('script_usage') or []
+        score=t.get('hook_score')
+        rows.append(dict(id=sid,product=val('product') or '未识别',title=val('shot_title') or '未命名镜头',desc=val('description'),scene=val('scene'),type=val('shot_type'),
+            risk=val('risk_status') or ('待核' if t else '待打标'),sec=round(length,2),action=val('action'),points=val('selling_points'),usage=[str(x) for x in usage] if isinstance(usage,list) else [str(usage)],
+            hook=score if isinstance(score,(int,float)) else 0,notes=val('notes'),more=' · '.join(filter(None,map(val,['objects','visible_objects','location','people','camera','camera_angle']))),
+            source=str(s['source']),date=str(s.get('recorded_at') or s.get('created') or '')[:10],used=used.get(sid,0),frames=frames))
         shots.append(s)
     if not rows:return notice('素材库里有镜头记录，但原片都不在素材库文件夹里，所以没有显示。把这句话发给 AI 助手，让它检查素材库位置。')
     def path(rel,ext):
         if not allowed(rel):return
         p=(lib/rel).resolve()
         if p.suffix.lower() in ext and any(r in p.parents and not r.is_symlink() for r in roots) and p.is_file():return p
+    @lru_cache(maxsize=300)
+    def still(num,part):
+        s=shots[num];keys=s.get('keyframes') or []
+        rel=keys[part] if part<len(keys) else s.get('sheet') if part==0 else None
+        with pics:
+            pic=path(rel,('.jpg','.jpeg'))
+            if pic and 0<pic.stat().st_size<2500000:return pic.read_bytes()
+        raise ValueError()
     @lru_cache(maxsize=36)
-    def media(num,kind):
+    def cut(num,kind):
         s=shots[num]
         with gate:
-            if kind=='jpg':
-                pic=path(s.get('sheet'),('.jpg','.jpeg'))
-                if pic and 0<pic.stat().st_size<2500000:return pic.read_bytes()
             src=path(s['source'],('.mov','.mp4','.m4v','.webm','.mkv'))
             if not src:raise ValueError()
             start=float(s['start']);length=min(float(s['end'])-start,15)
@@ -56,7 +73,10 @@ def catalog(lib):
             if kind=='jpg':cmd+=['-frames:v','1','-vf','scale=360:-2','-f','image2pipe','-vcodec','mjpeg']
             else:cmd+=['-vf','scale=540:960:force_original_aspect_ratio=decrease:force_divisible_by=2','-vcodec','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov','-fs','6000000','-f','mp4']
             return subprocess.run(cmd+['pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=35,check=True).stdout
-    return json.dumps(rows,ensure_ascii=False).encode(),media,len(rows)
+    def media(num,part,kind):
+        """part：空 = 从原片现取（mp4 预览或一张图），数字 = 已有的第几张预览图。"""
+        return cut(num,kind) if part=='' else still(num,int(part))
+    return json.dumps({'rows':rows,'old_usage':bool(profile().get('usage_history_dir'))},ensure_ascii=False).encode(),media,len(rows)
 def serve(lib):
     data,media,count=catalog(lib)
     prefix='/'+secrets.token_urlsafe(24)+'/'
@@ -70,8 +90,9 @@ def serve(lib):
                 elif item=='index':raw,kind=data,'application/json'
                 else:
                     name,suffix=item.split('.')
-                    if suffix not in ('jpg','mp4') or not name.isdecimal() or int(name)>=count:raise ValueError()
-                    raw=media(int(name),suffix)
+                    name,_,part=name.partition('-')
+                    if suffix not in ('jpg','mp4') or not name.isdecimal() or int(name)>=count or (part and (suffix!='jpg' or not part.isdecimal())):raise ValueError()
+                    raw=media(int(name),part,suffix)
                     if not raw:raise ValueError()
                     kind='image/jpeg' if suffix=='jpg' else 'video/mp4'
             except (OSError,ValueError,subprocess.SubprocessError):return self.send_error(404)

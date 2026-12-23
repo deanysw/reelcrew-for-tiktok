@@ -1,8 +1,6 @@
 # ReelCrew for TikTok
 **一个人加一个 AI 助手，做完 TikTok 短视频的整条流程。**
 
-[![最新版本](https://img.shields.io/github/v/release/deanysw/reelcrew-for-tiktok?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/deanysw/reelcrew-for-tiktok/releases) [每次更新了什么](CHANGELOG.md)
-
 写稿 → 配音 → 配镜头 → 剪辑 → 排期 → 定时发布 → 核对 → 加进 TikTok Shop 广告。
 
 在 Codex 或 Claude Code 里打开这个文件夹，说人话就能用。适合做 TikTok 的个人和小团队，尤其是人在国内、往美区发英文带货视频的。
@@ -61,7 +59,7 @@
 |核对|核对昨天的发布，哪条没发出去。|
 |加广告|把已公开的视频加进广告，点确认前先告诉我计划名和条数。|
 
-只想看素材：双击「打开ClipMind.command」，或运行 `python3 clipmind_web.py --library 素材库文件夹`，在浏览器里搜镜头、预览、挑选。只在本机打开，不上传。
+只想看素材：双击「打开ClipMind.command」，或运行 `python3 clipmind_web.py --library 素材库文件夹`，在浏览器里打开看板：左边按产品、场景、用途筛选，鼠标在画面上左右移动能快速看完一个镜头，把脚本贴进去能逐句找镜头，选好后一键复制给 AI 助手。只在本机打开，不上传，也不改素材。
 
 ## 一天的节奏（北京时间，可以自己改）
 
