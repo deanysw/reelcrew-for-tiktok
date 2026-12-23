@@ -40,19 +40,19 @@ PY
 if $C tag --file "$T/work/bad.json" >/dev/null; then echo "bad tags should be rejected"; exit 1; fi
 [ "$($C tag --file "$T/work/tags.json" | j 'd["written"]')" -ge 2 ]
 # tagged shots are filed by product / usage; _待打标 is emptied
-ls "$T/lib/镜头库/测试产品/演示/" | grep -q "测试0"
+ls "$T/lib/镜头库/测试产品/演示/" | grep -c "测试0"
 [ ! -d "$T/lib/镜头库/_待打标" ] || [ -z "$(ls "$T/lib/镜头库/_待打标")" ]
 # a different rule re-files everything
 python3 - "$T/lib/.clipmind/config.json" <<'PY2'
 import json,sys;p=sys.argv[1];c=json.load(open(p));c["organize_by"]="{scene}";json.dump(c,open(p,"w"),ensure_ascii=False)
 PY2
 [ "$($C organize | j 'd["moved"]')" -ge 2 ]
-ls "$T/lib/镜头库/户外/" | grep -q ".mp4"
+ls "$T/lib/镜头库/户外/" | grep -c ".mp4"
 # auto: a new video dropped in is split and filed in one go
 ffmpeg -v error -f lavfi -i "testsrc=s=640x360:d=2" -r 30 "$T/lib/day1/b.mp4"
 [ "$($C auto | j 'd["new_split"]')" = "1" ]
 [ "$($C auto | j 'd["new_split"]')" = "0" ]
-ls "$T/lib/镜头库/_待打标/" | grep -q ".mp4"
+ls "$T/lib/镜头库/_待打标/" | grep -c ".mp4"
 [ "$($C find 户外 | j 'd["found"]')" -ge 1 ]
 m=$($C match "$T/work/script.json" --out "$T/work/match.json")
 [ "$(echo "$m" | j 'd["covered"]')" = "2" ]
