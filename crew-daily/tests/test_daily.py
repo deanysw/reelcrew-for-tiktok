@@ -40,6 +40,16 @@ class T(tp.Base):
             f = self.clip("b.mp4", w.encode(), **kw); rc, o = self.go("register", f, "--product", "mug", "--write"); self.assertEqual(rc, 2, o); self.assertIn(w, o); self.assertEqual(self.new(), [])
     def test_ai_open(self):
         f = self.clip("c.mp4", b"ai", ai=True); self.go("register", f, "--product", "lamp", "--write"); self.assertEqual(self.new()[0]["视频类型"], ["AI+实拍"]); self.assertNotIn(self.new()[0]["脚本编号"], [x["number"] for x in self.plan()[1]])
+    def test_reference(self):
+        """爆款编号写进「参考视频」；同一条参考的两条不排在同一账号同一天。"""
+        P.save_json(P.HOME / "references" / "R0123abcd" / "card.json", {"id": "R0123abcd", "link": "https://www.tiktok.com/@a/video/7600000000000000001"})
+        w = self.clip("w.mp4", b"clip-w", lines=["Cold coffee again.", "Not on this desk."]); self.assertEqual(self.go("register", self.v, "--product", "mug", "--reference", "R9", "--write")[0], 2); self.assertEqual(self.new(), [])
+        for f in (self.v, w): rc, o = self.go("register", f, "--product", "mug", "--reference", "R0123abcd", "--write"); self.assertEqual(rc, 0, o)
+        self.assertEqual({r["参考视频"] for r in self.new()}, {"R0123abcd https://www.tiktok.com/@a/video/7600000000000000001"})
+        items = self.plan(product="mug")[1]; self.assertEqual(len(items), 2); self.assertEqual(len({x["la"][:10] if "la" in x else x["la_date"] for x in items}), 2)
+    def test_reference_other_column_type(self):
+        P.save_json(P.HOME / "references" / "R0123abcd" / "card.json", {"id": "R0123abcd"}); self.fields([{**x, "type": "link"} if x["name"] == "参考视频" else x for x in self.fields()])
+        rc, o = self.go("register", self.v, "--product", "mug", "--reference", "R0123abcd", "--write"); self.assertEqual(rc, 0, o); r = self.new()[0]; self.assertNotIn("参考视频", r); self.assertIn("参考：R0123abcd", r["备注"])
     def test_no_archive(self):
         f = self.d / "hand.mp4"; f.write_bytes(b"hand"); s = self.d / "s.txt"; s.write_text("# 标题\nHello there friend.\n", encoding="utf-8")
         self.assertEqual(self.go("register", f, "--product", "lamp")[0], 2); self.assertEqual(self.go("register", f, "--product", "lamp", "--script", s)[0], 2)

@@ -3,7 +3,7 @@
 排期、提交、核对在 crew-publish 里，这里共用它的飞书登录和配置。两个 Skill 要装在同一个文件夹下。只用 Python 标准库。
 
   daily.py today                                                    只读：待登记、待排期、待核对、待加广告、接下来几天的空位
-  daily.py register <成片.mp4> --product 产品代号 [--number 编号] [--library 素材库] [--script 台词.txt] [--video-type 实拍|AI开头] [--title 标题] [--write]
+  daily.py register <成片.mp4> --product 产品代号 [--number 编号] [--library 素材库] [--script 台词.txt] [--video-type 实拍|AI开头] [--title 标题] [--reference 爆款编号] [--write]
                                                                     不加 --write 只预览
   daily.py release <编号>                                            解除「试跑」标记，让它能进排期（只有配了 legacy_automation 才用得到）
   daily.py ads [--days 14]                                           只读：已公开、还没加进广告的视频，按计划分组
@@ -36,6 +36,13 @@ def words(t): return re.sub(r"[^0-9a-z]+", " ", t.lower().replace("’", "'").re
 
 
 # ---------- 登记成片 ----------
+def reference_text(rid):
+    """爆款编号 → 写进「参考视频」的文字。同一条参考永远写得一样，排期靠它错开。"""
+    if not rid: return ""
+    if not re.fullmatch(r"R[0-9a-f]{8}", rid): raise Stop(f"爆款编号不对：{rid}。用 crew-research 的 ref.py list 看")
+    c = P.load_json(P.HOME / "references" / rid / "card.json")
+    if not c: raise Stop(f"这台电脑上没有爆款 {rid}。在收爆款的那台电脑上登记，或把 references 文件夹拷过来")
+    return " ".join(x for x in (rid, c.get("link")) if x)
 def share_root(): return Path(P.local().get("share_root") or P.cfg()["share_prefix"])
 def archive_of(video, sha, library):
     """ReelCrew 出片时自动留的档案（按文件内容找）。在指定素材库、成片所在的上级文件夹、共享素材库里找。"""
@@ -108,13 +115,14 @@ def prepare(a, rows, now=None):
             raise Stop(f"同一份台词已经在编号 {num(r.get('脚本编号'))} 用过，不能重复发")
     probs = P.caption_problems(P.make_caption(script, a.product, c), a.product, c)
     return {"number": no, "row": row, "sha": sha, "video": v, "script": script, "type": kind, "product": a.product, "caption": P.make_caption(script, a.product, c), "caption_problems": probs,
-            "rel": f"{dcfg()['finals_dir']}/{no[:6]}/{no}-F.mp4", "title": a.title or f"{names()[a.product]}｜ReelCrew｜{v.stem}", "plan": (man or {}).get("plan_id") or "", "trial": trial_on(c, now)}
+            "rel": f"{dcfg()['finals_dir']}/{no[:6]}/{no}-F.mp4", "title": a.title or f"{names()[a.product]}｜ReelCrew｜{v.stem}", "plan": (man or {}).get("plan_id") or "", "trial": trial_on(c, now), "reference": reference_text(a.reference)}
 def payload_of(x, now):
     c = P.cfg(); no = x["number"]; r = x["row"] or {}
     entry = f"【{no}-F】\nSMB: {c['share_prefix']}/{x['rel']}\nSHA256: {x['sha']}\n"
     note = f"【ReelCrew 成片｜{no}-F｜{now:%Y-%m-%d}】{P.local().get('name')} 登记。" + (f"计划 {x['plan']}。" if x["plan"] else "") + f"SHA256：{x['sha']}"
     p = {"当前步骤": ["待排期"], "视频类型": [x["type"]], "成片文件": (flat(r.get("成片文件")) + "\n" + entry).strip(), "备注": (flat(r.get("备注")) + "\n" + note).strip()}
     if not flat(r.get("英语脚本")).strip(): p["英语脚本"] = x["script"]
+    if x["reference"] and not flat(r.get("参考视频")).strip(): p["参考视频"] = x["reference"]
     if x["trial"]: p["异常原因"] = f"{TRIAL}：{P.local().get('name')}，等本人排期"   # 旧的自动排期也读这张表时，有这个标记它就不会拿走
     if not x["row"]: p.update({"脚本编号": no, "主记录": True, "脚本产品": [names()[x["product"]]], "标题": x["title"]})
     return p
@@ -139,10 +147,13 @@ def cmd_register(a):
     print(f"编号：{x['number']}（{'总表已有的行' if x['row'] else '新建一行'}）\n产品：{names()[x['product']]}\n类型：{x['type']}\n台词：{x['script']}\n发布文案会是：{x['caption']}\n成片存到：素材盘 {x['rel']}\n飞书步骤：{P.shown('当前步骤', '待排期')}")
     for p in x["caption_problems"]: print(f"注意，排期时会被拦下：{p}")
     if {"纯实拍": "real", "AI+实拍": "hybrid"}[x["type"]] not in P.cfg()["video_types_on_takeflow"]: print("注意：开头是 AI 画面，排期时会跳过。" + (P.cfg().get("other_channel_note") or ""))
+    if x["reference"]: print(f"参考视频：{flat((x['row'] or {}).get('参考视频')).strip() or x['reference']}")
     if x["trial"]: print(f"试跑期：会带上「{TRIAL}」标记，旧的自动排期不会拿走。排期前先运行 release {x['number']}")
     if not a.write: print("\n以上是预览，还没有写。确认后加 --write。"); return 0
     if not P.local().get("name"): raise Stop("先运行 crew-publish 的 publish.py config --name 你的名字")
     p = payload_of(x, P.now_bj()); P.FT.require(P, list(p))
+    if "参考视频" in p and P.FT.read_fields(P)[P.col("参考视频")]["type"] != "text":
+        p["备注"] += f"\n参考：{p.pop('参考视频')}"; print("注意：表里的「参考视频」不是文本列，参考写进了备注，排期不会自动错开")
     root = share_root()
     if not root.is_dir(): raise Stop(f"素材盘没连上（{root}）")
     copy_checked(x["video"], root.joinpath(*x["rel"].split("/")), x["sha"])
@@ -255,7 +266,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = p.add_subparsers(dest="cmd", required=True)
     s.add_parser("today").set_defaults(fn=cmd_today)
     q = s.add_parser("register"); q.set_defaults(fn=cmd_register); q.add_argument("video"); q.add_argument("--product", required=True, help="产品代号，见 config.json 的 products")
-    for x in ("--number", "--library", "--script", "--title"): q.add_argument(x)
+    for x in ("--number", "--library", "--script", "--title", "--reference"): q.add_argument(x)
     q.add_argument("--video-type", choices=["实拍", "AI开头"]); q.add_argument("--write", action="store_true")
     q = s.add_parser("release"); q.set_defaults(fn=cmd_release); q.add_argument("number")
     q = s.add_parser("ads"); q.set_defaults(fn=cmd_ads); q.add_argument("--days", type=int, default=14)

@@ -14,12 +14,13 @@ description: TikTok 视频每日工作总入口。看今天该做什么，把 Re
 2. 每天先跑 `today`（只读），用大白话告诉用户今天有几件事、先做哪件。顺序固定：核对昨天的发布 → 加广告 → 剪片登记 → 排今天的发布。
 
 ## 剪片
-用 ReelCrew，素材库位置见 `profile/config.json`。写稿前读 `profile/products.md`：事实、必拍画面、不能说的，都以它为准。
+照着爆款写，先走 `crew-research`。剪片用 ReelCrew，素材库位置见 `profile/config.json`。写稿前读 `profile/products.md`：事实、必拍画面、不能说的，都以它为准。
 - 素材很多的共享库，不要跑 `act.py next` 和 `doctor`。直接点名：写稿 → 用户选一版 → find / match 镜头预检 → 缺镜头改稿或补拍后复检 → 配音 → 按配音复查分镜 → 试片 → 用户看过说可以 → 正式版。
 - 台词用英文。试片和正式版先存在自己电脑上，用 `--out` 指到本机文件夹。
 
 ## 登记成片
 1. `register <成片.mp4> --product 产品代号`：只预览。总表里本来就有这条脚本的，加 `--number 编号`；没有的会新建一行。
+   照着爆款写的，加 `--reference 爆款编号`（见 crew-research），总表的「参考视频」会写上。
    ReelCrew 档案找不到时，加 `--library 素材库文件夹`。不是 ReelCrew 剪的，加 `--script 台词.txt` 和 `--video-type 实拍|AI开头`。
 2. 把编号、产品、台词、发布文案给用户看。用户说可以，再加 `--write`。
 3. 它会把成片复制到素材盘、写飞书、再读一遍核对。同一条重跑不会重复登记。

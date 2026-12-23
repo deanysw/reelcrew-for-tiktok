@@ -5,7 +5,7 @@
 **资料夹**：产品、账号、表格编号都在 `profile/`。没有就运行 `python3 -I -B start.py profile` 生成，再一项一项问用户怎么填，不要猜。写稿前读 `profile/products.md`。`profile/` 里如果还有别的 .md，也先读，那是这个团队自己的补充规则，和这里不一样时以它为准。
 **不要把 `profile/` 的内容写进仓库里的其他文件，也不要提交或上传它。**
 
-- **用户只给了链接**：先问清或用默认位置（用户文件夹），`git clone https://github.com/deanysw/reelcrew-for-tiktok`。电脑没有 git，就下载 https://github.com/deanysw/reelcrew-for-tiktok/archive/refs/heads/main.zip 解压，文件夹改名为 `reelcrew-for-tiktok`。已经有这个文件夹就不要覆盖，用 `git pull` 更新。用户另外给了 `profile` 文件夹或压缩包，先放进项目目录再安装。
+- **用户只给了链接**：先问清或用默认位置（用户文件夹），`git clone https://github.com/deanysw/reelcrew-for-tiktok`。电脑没有 git，就下载 https://github.com/deanysw/reelcrew-for-tiktok/archive/refs/heads/main.zip 解压，文件夹改名为 `reelcrew-for-tiktok`。已经有这个文件夹就不要覆盖，用 `git pull` 更新，再运行一次 `start.py install`（旧技能会留底，`profile/` 不受影响）。用户另外给了 `profile` 文件夹或压缩包，先放进项目目录再安装。
 - **第一次，按顺序做三步**：
   1. 安装：`python3 -I -B start.py install`。装完会自动体检一次，没有资料夹也会生成。
   2. 体检：`python3 -I -B start.py check`，只读。**满足的一句话带过，不要再动它。** 不满足的，用大白话说差什么、建议怎么调整，用户同意了再改，改完再体检。缺 FFmpeg 就带用户装。飞书要用户本人登录，见 `crew-daily/references/feishu.md`。TakeFlow 不用可以跳过。
@@ -13,6 +13,7 @@
 - 每次换电脑、换表格、换资料夹，都从体检重新开始。不要运行 `reelcrew/`、`clipmind/` 里附带的 install.sh。路径有空格要加引号。
 - 找素材：`python3 -I -B clipmind_web.py`。命令行工作时，只给当前命令设 CLIPMIND_LIBRARY（素材库绝对路径）和 CLIPMIND_HOME（本仓库 `clipmind/skills/clipmind/scripts` 的绝对路径）。
 - 素材很多的共享库：不要跑 `act.py next`、`doctor` 或全库扫描，会等很久，直接点名用某个技能。不要对已有的库运行 init。拆镜、打标只做用户指定的新素材。
+- **用户给爆款，或说要参考、对标、照着写**：读 `crew-research/SKILL.md`。链接、视频、台词、字幕、截图、榜单表格，给什么都先收下，不要求格式，也不要因为缺一样就停。收完按它说的「下一步」拆解，再接到写稿、查照抄、登记时带 `--reference`。没有爆款也能走原创，不要卡在这一步。
 - 写稿 `reelcrew/skills/script-write`，配镜头 `script-match`，配音 `voiceover`（付费语音和下载模型先问用户），剪辑 `auto-edit`。先 `render --no-ledger` 出试片，用户看过说可以，再 `approve`、出正式版。
 - 出片时返回的历史用量提醒，原样告诉用户并建议换镜头，由用户决定。
 - ReelCrew 检查台词里的数字时，只认素材库的 `.clipmind/products.md`。第一次写稿前看那里有没有这个产品的卖点和不能说的，没有就照 `profile/products.md` 补上，原有内容不删，补之前给用户看。
@@ -30,7 +31,7 @@
 - **要用户做选择时**，给两三个选项，说清差别，推荐一个。不要只问「你想怎么做」。
 - **报错不要原样丢给用户。** 先说发生了什么、有没有影响到已有的东西，再说怎么办。能自己查的先查。同一个办法试两次还不行就停下，说清卡在哪、要谁帮忙。
 - **用户说看不懂、不会、「然后呢」，或者答非所问**：换个更简单的说法，举个例子，再只给一个最小的下一步。不要重复刚才那段话。
-- **用户问「我现在该做什么」**：还没装好或刚换了电脑、表格，先跑 `start.py check`；已经在用的，跑 `start.py today`，再看手上这条视频做到哪一步。然后只推荐一件事，说清为什么先做它。没有飞书就按 写稿 → 配音 → 配镜头 → 试片 → 正式版 的顺序看缺哪一步。
+- **用户问「我现在该做什么」**：还没装好或刚换了电脑、表格，先跑 `start.py check`；已经在用的，跑 `start.py today`，再看手上这条视频做到哪一步。然后只推荐一件事，说清为什么先做它。有收了还没写稿的爆款（`crew-research/scripts/ref.py list`）可以推荐接着写。没有飞书就按 写稿 → 配音 → 配镜头 → 试片 → 正式版 的顺序看缺哪一步。
 - 出现专业词时顺手解释半句，例如「试片（给你先看的草稿版）」。
 - 用户熟练了，嫌啰嗦，就只说结果和下一步。
 - 提示不等于替用户决定。写飞书、花钱、发布、加广告，仍然要用户说可以。
