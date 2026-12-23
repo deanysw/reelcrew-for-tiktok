@@ -1,6 +1,8 @@
 # ReelCrew for TikTok
 **一个人加一个 AI 助手，做完 TikTok 短视频的整条流程。**
 
+[![最新版本](https://img.shields.io/github/v/release/deanysw/reelcrew-for-tiktok?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/deanysw/reelcrew-for-tiktok/releases) [每次更新了什么](CHANGELOG.md)
+
 写稿 → 配音 → 配镜头 → 剪辑 → 排期 → 定时发布 → 核对 → 加进 TikTok Shop 广告。
 
 在 Codex 或 Claude Code 里打开这个文件夹，说人话就能用。适合做 TikTok 的个人和小团队，尤其是人在国内、往美区发英文带货视频的。
