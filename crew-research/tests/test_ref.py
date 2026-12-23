@@ -60,7 +60,7 @@ class T(unittest.TestCase):
         self.assertEqual(self.go("add", "--to", i, "--image", d / "开头.jpg")[0], 0)
         b = self.d / "bin"; b.mkdir(); w = b / "whisper"; w.write_text("#!%s\nimport sys,json\na=sys.argv\nopen(a[a.index('--output_dir')+1]+'/a.json','w').write(json.dumps({'text':'x','segments':[{'start':0,'text':' My tiny desk lamp'},{'start':1.5,'text':' folds up'}]}))\n" % sys.executable); w.chmod(0o755)
         which = R.shutil.which; R.shutil.which = lambda n: None if "whisper" in n else which(n); self.addCleanup(setattr, R.shutil, "which", which)
-        rc, o = self.go("transcribe", i); self.assertEqual(rc, 2); self.assertIn("问过用户再装", o)
+        rc, o = self.go("transcribe", i); self.assertEqual(rc, 2); self.assertIn("用户同意就运行", o)
         R.shutil.which = which; os.environ["PATH"] = f"{b}{os.pathsep}{os.environ['PATH']}"
         if which("mlx_whisper"): return
         rc, o = self.go("transcribe", i); self.assertEqual(rc, 0, o); self.assertEqual(R.cards()[0]["script"], "My tiny desk lamp\nfolds up")

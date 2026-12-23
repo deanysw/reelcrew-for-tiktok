@@ -46,12 +46,12 @@ def test():
         (dst/names[0]/'SKILL.md').write_text('旧版',encoding='utf-8');install(dst)
         if [p.read_text(encoding='utf-8') for p in (Path(d)/'skills-old').glob('*/*/SKILL.md')]!=['旧版']:raise SystemExit('更新时旧版没有留底')
         env=dict(HOME=d,PATH=os.environ['PATH'],TMPDIR=d,LANG='en_US.UTF-8',CREW_PROFILE=str(root/'profile.example'),PYTHONDONTWRITEBYTECODE='1')
-        for f in ('crew-publish/tests/test_publish.py','crew-daily/tests/test_daily.py','crew-handover/tests/test_transfer.py','crew-research/tests/test_ref.py'):
+        for f in ('crew-publish/tests/test_publish.py','crew-publish/tests/test_tables.py','crew-daily/tests/test_daily.py','crew-handover/tests/test_transfer.py','crew-research/tests/test_ref.py'):
             result=subprocess.run([sys.executable,'-I','-B',str(dst/f)],cwd=d,env=env,capture_output=True,text=True,encoding='utf-8',errors='replace')
             summary=[line for line in result.stderr.splitlines() if line.startswith('Ran ')]
-            if result.returncode or not summary or 'OK' not in result.stderr.splitlines():
+            if result.returncode or not summary or not any(line.startswith('OK') for line in result.stderr.splitlines()):
                 raise SystemExit('离线模拟未通过 '+f+'\\n'+result.stderr[-1200:])
-            print('离线模拟',f,summary[-1],'OK')
+            print('离线模拟',f,summary[-1],'OK','（没装 FFmpeg，看视频的那项先跳过）' if 'skipped' in result.stderr else '')
         print('离线回归通过。没有联网。')
 if __name__=='__main__':
     os.umask(0o077)

@@ -1,6 +1,6 @@
 # 安装（每台电脑一次，大约 20 分钟）
 
-仅在要用 TakeFlow 提交发布时配置本页依赖。只读飞书按飞书说明进行。
+大部分不用照这页手动做：`python3 start.py setup` 自动装 Node.js 和 lark-cli，`python3 start.py connect takeflow` 带着连 TakeFlow，步骤见 docs/connect.md。这页留给自动装不成时用。
 下面的 `publish.py` 指 `python3 <本 Skill 文件夹>/scripts/publish.py`，Windows 把 `python3` 换成 `py`。
 
 1. **Python 3.9+、Node.js 18+**：Mac 先检查 python3 --version；Node.js 到 nodejs.org 下载 LTS 版。
@@ -11,7 +11,7 @@
 4. **素材盘**（NAS、移动硬盘或本地文件夹）：位置和 `profile/config.json` 的 share_prefix 一样就不用设置。不一样时：
    `publish.py config --share-root "Z:\"`（换成实际位置，指到 share_prefix 对应的那一层）
 5. **写上名字**：`publish.py config --name 你的名字`。飞书里会记是谁提交的。
-6. `publish.py doctor`，五项都打勾就能用了。
+6. `publish.py doctor`，都打勾就能用了。
 
 
 ## 使用时记住

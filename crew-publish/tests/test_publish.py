@@ -6,6 +6,7 @@ TMP = Path(tempfile.mkdtemp()); os.environ["CREW_HOME"] = str(TMP / "home")
 os.environ["CREW_PROFILE"] = str(next(d / "profile.example" for d in ROOT.parents if (d / "profile.example").is_dir()) if not os.environ.get("CREW_PROFILE") else os.environ["CREW_PROFILE"])
 import publish as P
 P.check_user=lambda:None  # only for fake lark in this test process
+REAL_KINDS = P.table_kind, P.publish_kind; P.table_kind, P.publish_kind = lambda: "feishu", lambda: "takeflow"   # 这里的用例都走假飞书；其他记录表见 test_tables.py
 
 FAKE_LARK = '''#!%s
 import json, sys, os

@@ -13,6 +13,8 @@ import argparse, csv, datetime as dt, hashlib, io, json, os, re, shutil, subproc
 from pathlib import Path
 
 HERE = Path(__file__).resolve()
+for _d in [*(Path(os.environ.get("CREW_HOME", str(Path.home() / ".reelcrew-for-tiktok"))).expanduser() / "tools").glob("*/bin"), Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "clipmind" / "bin"]:
+    if _d.is_dir(): os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + str(_d)   # start.py setup 装的工具
 def store(): return Path(os.environ.get("CREW_HOME", str(Path.home() / ".reelcrew-for-tiktok"))).expanduser() / "references"
 class Stop(Exception): pass
 VIDEO = (".mp4", ".mov", ".m4v", ".webm", ".mkv"); IMAGE = (".jpg", ".jpeg", ".png", ".webp", ".heic")
@@ -102,7 +104,7 @@ def existing(p, kinds, what):
     return p.resolve()
 def look(video, folder):
     """开头 3 秒 6 张、全片 12 张，各拼成一张图。"""
-    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")): raise Stop("看视频要用 FFmpeg，先装好（start.py check 会说怎么装）")
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")): raise Stop("看视频要用 FFmpeg，运行 python3 start.py setup 自动装")
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", str(video)], capture_output=True, text=True, timeout=60)
     try: d = json.loads(r.stdout); sec = float(d["format"]["duration"]); kinds = {s["codec_type"] for s in d["streams"]}
     except (ValueError, KeyError): raise Stop(f"{video} 打不开，可能没下载完整") from None
@@ -221,7 +223,7 @@ def cmd_transcribe(a):
     if not (c.get("look") or {}).get("sound", True): raise Stop("这条视频没有声音，直接看画面和字幕")
     tool = next((t for t in ("mlx_whisper", "whisper") if shutil.which(t)), None)
     if not tool:
-        raise Stop("电脑上没有转文字的工具。问过用户再装：苹果芯片的 Mac 用 pip3 install mlx-whisper，其他电脑用 pip3 install openai-whisper。都免费，在本机运行，第一次要下载模型。不想装就让用户贴台词")
+        raise Stop("电脑上没有转文字的工具（Whisper，免费，在本机运行，要下载 1 GB 左右）。用户同意就运行 python3 start.py choose transcribe=whisper，再运行 python3 start.py setup。不想装就让用户贴台词")
     with tempfile.TemporaryDirectory() as td:
         wav = Path(td) / "a.wav"; subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(v), "-vn", "-ac", "1", "-ar", "16000", str(wav)], check=True, timeout=180)
         cmd = [tool, str(wav)] + (["--output-dir", td, "--output-format", "json", "--model", "mlx-community/whisper-small-mlx"] if tool == "mlx_whisper" else ["--output_dir", td, "--output_format", "json", "--model", "small"])

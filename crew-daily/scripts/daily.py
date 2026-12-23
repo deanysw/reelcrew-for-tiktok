@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""每日工作：看今天该做什么 → 把 ReelCrew 成片登记进飞书总表 → 发布后加进广告并回填。
-排期、提交、核对在 crew-publish 里，这里共用它的飞书登录和配置。两个 Skill 要装在同一个文件夹下。只用 Python 标准库。
+"""每日工作：看今天该做什么 → 把 ReelCrew 成片登记进记录表（飞书、Notion 或本机） → 发布后加进广告并回填。
+排期、提交、核对在 crew-publish 里，这里共用它的登录和配置。两个 Skill 要装在同一个文件夹下。只用 Python 标准库。
 
   daily.py today                                                    只读：待登记、待排期、待核对、待加广告、接下来几天的空位
   daily.py register <成片.mp4> --product 产品代号 [--number 编号] [--library 素材库] [--script 台词.txt] [--video-type 实拍|AI开头] [--title 标题] [--reference 爆款编号] [--write]
                                                                     不加 --write 只预览
   daily.py release <编号>                                            解除「试跑」标记，让它能进排期（只有配了 legacy_automation 才用得到）
   daily.py ads [--days 14]                                           只读：已公开、还没加进广告的视频，按计划分组
-  daily.py ads-done <视频ID>... [--write]                             在后台加好之后，回填飞书
+  daily.py ads-done <视频ID>... [--write]                             在后台加好之后，回填记录表
 """
 import argparse, datetime as dt, hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -105,9 +105,9 @@ def prepare(a, rows, now=None):
         if step not in STEPS_OK: raise Stop(f"{a.number} 现在是「{step}」，只有「{'」「'.join(P.shown('当前步骤', s) for s in STEPS_OK)}」的行能交成片")
         if flat(row.get("异常原因")).strip(): raise Stop(f"{a.number} 的「异常原因」有内容：{flat(row.get('异常原因'))[:80]}。先处理掉")
         if P.final_of(row, a.number): raise Stop(f"{a.number} 已经登记过另一版成片，不能直接盖掉")
-        if P.product_kind(row, c)[0] != a.product: raise Stop(f"{a.number} 在飞书里的产品是「{flat(row.get('产品')) or flat(row.get('脚本产品'))}」，和 --product {a.product} 对不上")
+        if P.product_kind(row, c)[0] != a.product: raise Stop(f"{a.number} 在{P.T()}里的产品是「{flat(row.get('产品')) or flat(row.get('脚本产品'))}」，和 --product {a.product} 对不上")
         have = flat(row.get("英语脚本")).strip()
-        if have and words(have) != words(script): raise Stop(f"{a.number} 飞书里的英语脚本和成片念的不一样。标题会按飞书脚本写，先把两边改一致")
+        if have and words(have) != words(script): raise Stop(f"{a.number} {P.T()}里的英语脚本和成片念的不一样。标题会按表里的写，先把两边改一致")
         no = a.number
     else: no = next_number(rows, day)
     for r in rows:
@@ -119,11 +119,11 @@ def prepare(a, rows, now=None):
 def payload_of(x, now):
     c = P.cfg(); no = x["number"]; r = x["row"] or {}
     entry = f"【{no}-F】\nSMB: {c['share_prefix']}/{x['rel']}\nSHA256: {x['sha']}\n"
-    note = f"【ReelCrew 成片｜{no}-F｜{now:%Y-%m-%d}】{P.local().get('name')} 登记。" + (f"计划 {x['plan']}。" if x["plan"] else "") + f"SHA256：{x['sha']}"
+    note = f"【ReelCrew 成片｜{no}-F｜{now:%Y-%m-%d}】{(P.local().get('name') or '本人')} 登记。" + (f"计划 {x['plan']}。" if x["plan"] else "") + f"SHA256：{x['sha']}"
     p = {"当前步骤": ["待排期"], "视频类型": [x["type"]], "成片文件": (flat(r.get("成片文件")) + "\n" + entry).strip(), "备注": (flat(r.get("备注")) + "\n" + note).strip()}
     if not flat(r.get("英语脚本")).strip(): p["英语脚本"] = x["script"]
     if x["reference"] and not flat(r.get("参考视频")).strip(): p["参考视频"] = x["reference"]
-    if x["trial"]: p["异常原因"] = f"{TRIAL}：{P.local().get('name')}，等本人排期"   # 旧的自动排期也读这张表时，有这个标记它就不会拿走
+    if x["trial"]: p["异常原因"] = f"{TRIAL}：{(P.local().get('name') or '本人')}，等本人排期"   # 旧的自动排期也读这张表时，有这个标记它就不会拿走
     if not x["row"]: p.update({"脚本编号": no, "主记录": True, "脚本产品": [names()[x["product"]]], "标题": x["title"]})
     return p
 def copy_checked(src, dst, sha):
@@ -140,17 +140,17 @@ def read_back(rid, want):
         bad = [k for k, v in want.items() if (bool(b.get(k)) != v if isinstance(v, bool) else flat(v).strip() not in flat(b.get(k)))]
         if not bad: return
         time.sleep(1.5 * (i + 1))
-    raise Stop(f"写完再读，这些字段对不上：{'、'.join(bad)}（行 {rid}）。到飞书看一眼，不要重复登记")
+    raise Stop(f"写完再读，这些字段对不上：{'、'.join(bad)}（行 {rid}）。到{P.T()}看一眼，不要重复登记")
 def cmd_register(a):
     x = prepare(a, rows_all())
     if "already" in x: print(f"这条成片已经登记过：编号 {x['already']}，现在是「{x['step']}」。没有重复写。"); return 0
-    print(f"编号：{x['number']}（{'总表已有的行' if x['row'] else '新建一行'}）\n产品：{names()[x['product']]}\n类型：{x['type']}\n台词：{x['script']}\n发布文案会是：{x['caption']}\n成片存到：素材盘 {x['rel']}\n飞书步骤：{P.shown('当前步骤', '待排期')}")
+    print(f"编号：{x['number']}（{'总表已有的行' if x['row'] else '新建一行'}）\n产品：{names()[x['product']]}\n类型：{x['type']}\n台词：{x['script']}\n发布文案会是：{x['caption']}\n成片存到：素材盘 {x['rel']}\n记录表步骤：{P.shown('当前步骤', '待排期')}")
     for p in x["caption_problems"]: print(f"注意，排期时会被拦下：{p}")
     if {"纯实拍": "real", "AI+实拍": "hybrid"}[x["type"]] not in P.cfg()["video_types_on_takeflow"]: print("注意：开头是 AI 画面，排期时会跳过。" + (P.cfg().get("other_channel_note") or ""))
     if x["reference"]: print(f"参考视频：{flat((x['row'] or {}).get('参考视频')).strip() or x['reference']}")
     if x["trial"]: print(f"试跑期：会带上「{TRIAL}」标记，旧的自动排期不会拿走。排期前先运行 release {x['number']}")
     if not a.write: print("\n以上是预览，还没有写。确认后加 --write。"); return 0
-    if not P.local().get("name"): raise Stop("先运行 crew-publish 的 publish.py config --name 你的名字")
+    if not P.local().get("name") and P.table_kind() != "local": raise Stop("先运行 crew-publish 的 publish.py config --name 你的名字（记在表里，方便别人知道是谁登记的）")
     p = payload_of(x, P.now_bj()); P.FT.require(P, list(p))
     if "参考视频" in p and P.FT.read_fields(P)[P.col("参考视频")]["type"] != "text":
         p["备注"] += f"\n参考：{p.pop('参考视频')}"; print("注意：表里的「参考视频」不是文本列，参考写进了备注，排期不会自动错开")
@@ -166,8 +166,8 @@ def cmd_register(a):
     read_back(rid, p)
     if not x["row"] and len(find_masters(P.load_rows(["脚本编号", "主记录"]), x["number"])) > 1:
         P.put_check(rid, {"异常原因": f"编号 {x['number']} 和别人同时占用，要改号"})
-        raise Stop(f"编号 {x['number']} 刚好被别人同时占用。这一行已标在「异常原因」里，不会被排期。请在飞书把编号、「成片文件」里的编号改成新号，或找负责人")
-    print(f"\n✓ 登记好了：{x['number']}，飞书行 {rid}"); return 0
+        raise Stop(f"编号 {x['number']} 刚好被别人同时占用。这一行已标在「异常原因」里，不会被排期。请在{P.T()}把编号、「成片文件」里的编号改成新号，或找负责人")
+    print(f"\n✓ 登记好了：{x['number']}，{P.T()}行 {rid}"); return 0
 def cmd_release(a):
     hit = [r for r in find_masters(rows_all(), a.number) if flat(r.get("异常原因")).startswith(TRIAL)]
     if len(hit) != 1: raise Stop(f"没找到带「{TRIAL}」标记的 {a.number}")
@@ -192,7 +192,7 @@ def ad_todo(rows, days, now=None):
         if k not in plans: x["why"] = "认不出产品，或这个产品没配广告计划"; odd.append(x); continue
         if plans[k]["bound"] in x["bound"] and plans[k]["added"] in x["added"]: continue
         other = [y for y in x["bound"] + x["added"] if y not in (plans[k]["bound"], plans[k]["added"])]
-        if other: x["why"] = "飞书记着已在别的计划：" + "、".join(other); odd.append(x); continue
+        if other: x["why"] = "表里记着已在别的计划：" + "、".join(other); odd.append(x); continue
         x["plan"] = k; out.setdefault(k, []).append(x)
     for v in out.values(): v.sort(key=lambda x: x["t"])
     return out, odd
@@ -205,21 +205,21 @@ def cmd_ads(a):
         p = d["plans"][k]
         print(f"\n【{p.get('label') or k}】{len(v)} 条\n  商品 ID：{p['product_id']}\n  加到：这个商品当前开着的计划。上次记录是「{p['name']}」，先看它还开着没有，关了就按 ads.md 换\n  打开：{d['edit_url'].format(p['campaign_id'])}\n  视频 ID（整段复制，一行一个）：")
         for x in v: print(x["vid"])
-    for x in odd: print(f"\n先别加：@{x['handle']} 视频 {x['vid']}，{x['why']}（飞书行 {x['rid']}）")
-    if todo: print("\n在后台点完 Confirm、确认加好以后，再运行 ads-done <视频ID…> --write 回填飞书。"); return 0
+    for x in odd: print(f"\n先别加：@{x['handle']} 视频 {x['vid']}，{x['why']}（{P.T()}行 {x['rid']}）")
+    if todo: print(f"\n在后台点完 Confirm、确认加好以后，再运行 ads-done <视频ID…> --write 回填{P.T()}。"); return 0
 def cmd_ads_done(a):
     ids = set(re.findall(r"\d{15,}", " ".join(a.ids))); todo, _ = ad_todo(rows_all(), a.days); plans = dcfg()["ads"]["plans"]
     hit = [x for v in todo.values() for x in v if x["vid"] in ids]; miss = ids - {x["vid"] for x in hit}
-    for x in hit: print(f"  @{x['handle']}  {x['vid']}  → 飞书填「{plans[x['plan']]['bound']}」")
+    for x in hit: print(f"  @{x['handle']}  {x['vid']}  → 填「{plans[x['plan']]['bound']}」")
     for v in sorted(miss): print(f"  ？ {v} 不在待加清单里（可能已经回填过，或还没写成「已发布」）")
-    if not a.write: print("\n还没写回飞书。确认后台已经加好，再加 --write。"); return 0
+    if not a.write: print(f"\n还没写回{P.T()}。确认后台已经加好，再加 --write。"); return 0
     if hit: P.FT.require(P, ["广告绑定情况", "广告素材添加状态"])
     bad = 0
     for x in hit:
         p = plans[x["plan"]]; want = {"广告绑定情况": sorted({*x["bound"], p["bound"]}), "广告素材添加状态": sorted({*x["added"], p["added"]})}
         P.put(x["rid"], want); b = P.get(x["rid"], *want)
         if all(set(want[k]) <= set(tags(b.get(k))) for k in want): print(f"  ✓ {x['vid']}")
-        else: bad += 1; print(f"  ✗ {x['vid']} 写完再读对不上，到飞书看行 {x['rid']}")
+        else: bad += 1; print(f"  ✗ {x['vid']} 写完再读对不上，到{P.T()}看行 {x['rid']}")
     print(f"回填 {len(hit) - bad} 条，没成功 {bad} 条。"); return 1 if bad else 0
 
 

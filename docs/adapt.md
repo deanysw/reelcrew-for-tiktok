@@ -37,8 +37,8 @@ CREW_PROFILE=/路径/客户A的资料夹 python3 start.py today
 |配音|ElevenLabs、本地 Kokoro、系统语音、自己录音|不用改|
 |素材存放|NAS、移动硬盘、本地文件夹|不用改，在 `config.json` 写路径|
 |画面比例|9:16、3:4、4:5、1:1、16:9、4:3|不用改|
-|记录表|飞书多维表格|要写代码：换掉 `publish.py` 里读表、写表的几个函数。Notion、Airtable、Google 表格都可以照着接|
-|发布|TakeFlow，发到 TikTok|要写代码：上传、定时、查结果三步。没接之前，自己上传成片|
+|记录表|本机记录表、Notion、飞书多维表格|运行 `python3 start.py choose table=…` 切换。Airtable、Google 表格要写代码：照 `crew-publish/scripts/tables.py` 里 Notion 那一段再加一个|
+|发布|手动发，或 TakeFlow 定时发到 TikTok|别的发布工具要写代码：上传、定时、查结果三步。没接之前，用手动发|
 |发布平台|TikTok 链接，洛杉矶时间|要写代码：链接格式和时区现在是写死的。小红书、抖音、YouTube Shorts、Instagram 可以先只用到出片|
 |广告|TikTok Shop，人手点，工具只列清单和回填|别的广告平台先手动做|
 |看效果|手动填数据，算点击率等|可以接各平台导出的表格|

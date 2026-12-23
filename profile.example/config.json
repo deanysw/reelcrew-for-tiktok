@@ -1,5 +1,10 @@
 {
   "_说明": "把 profile.example 复制成 profile 再改。profile 不会进 Git。这里不放密码、密钥、令牌。带下划线开头的是注释。",
+  "_tools": "每一步用哪个工具，留空就是还没选，先用默认的。用 python3 start.py choose 来选，不用手填。table 记录表：local 本机（默认）、feishu、notion。voice 配音：kokoro 免费（默认）、elevenlabs 付费、import 自己录或用别的软件。publish 发布：manual 手动发（默认）、takeflow 定时发。transcribe 视频转文字：no 不装（默认）、whisper。",
+  "tools": {"table": "", "voice": "", "publish": "", "transcribe": ""},
+  "_notion": "记录表选 notion 才填：database 写数据库页面的网址。密钥不要写在这里。",
+  "notion": {"database": ""},
+  "_feishu": "记录表选 feishu 才填。",
   "feishu": {"base_token": "填多维表格网址里 /base/ 后面那一串", "table_id": "填网址里 table= 后面那一串", "lark_profile": "reelcrew-for-tiktok"},
   "_fields": "表里的列名和 docs/table.md 不一样时，在这里对应：左边是本工具的叫法，右边是你表里的叫法。",
   "fields": {},

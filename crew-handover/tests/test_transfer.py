@@ -5,6 +5,7 @@ root=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(root/'crew-publish/scripts'),str(root/'crew-handover/scripts')]
 os.environ.setdefault('CREW_PROFILE',str(root/'profile.example'))
 import publish as p, history as h, audit, review
+p.table_kind=lambda:'feishu'
 class Cases(unittest.TestCase):
     def setUp(self):
         d=tempfile.TemporaryDirectory();self.addCleanup(d.cleanup)

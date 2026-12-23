@@ -1,4 +1,4 @@
-"""Project-local assistant. No cloud access unless the operator requests Feishu."""
+"""安装、选工具、体检、试跑的入口。体检和试跑不写记录表、不发布。"""
 from pathlib import Path
 import os,re,sys,subprocess,shutil,json,tempfile,argparse
 root=Path(__file__).resolve().parent
@@ -6,7 +6,8 @@ os.chdir(root)
 os.umask(0o077)
 p=argparse.ArgumentParser()
 p.add_argument('--version',action='version',version=(root/'VERSION').read_text().strip())
-p.add_argument('mode',nargs='?',default='check',choices=['check','profile','install','media-test','share','feishu','write','today','table','try'])
+p.add_argument('mode',nargs='?',default='check',choices=['check','profile','install','choose','setup','connect','media-test','share','today','table','try'])
+p.add_argument('items',nargs='*',help='choose：工具=选项；connect：要连接的工具')
 p.add_argument('--root',type=Path,help='素材盘挂载位置，默认用资料夹里的 share_prefix')
 p.add_argument('--write',action='store_true',help='table：新建缺的列、记下对应关系')
 p.add_argument('--map',action='append',default=[],help='table：本工具的列=你的列')
@@ -17,6 +18,8 @@ def run(*cmd,**kw):
     if code:raise SystemExit(code)
 def py(path,*args):run(sys.executable,'-I','-B',path,*args)
 if sys.version_info<(3,9):sys.exit('请安装 Python 3.9 或更新版本。')
+tools=Path(os.environ.get('CREW_HOME') or Path.home()/'.reelcrew-for-tiktok')/'tools';clip=Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local'/'share')/'clipmind'/'bin'
+os.environ['PATH']=os.pathsep.join([os.environ.get('PATH','')]+[str(x) for x in [*tools.glob('*/bin'),clip] if x.is_dir()])   # start.py setup 装的工具
 pub='crew-publish/scripts/publish.py'
 folder=Path(os.environ.get('CREW_PROFILE') or root/'profile').expanduser()
 def profile():
@@ -26,14 +29,17 @@ def profile():
 def make_profile():
     shutil.copytree(root/'profile.example',folder)
     print(f'已生成资料夹 {folder}。账号、产品、表格编号都填在这里，不会进 Git。')
+def crew():
+    '''选工具、安装、连接都在 crew_tools.py。没有资料夹时先生成。'''
+    if not folder.exists():make_profile()
+    sys.path.insert(0,str(root))
+    import crew_tools
+    return crew_tools
 def ask(*cmd):
     """跑一个只读检查，返回（是否满足，它说的话）。"""
     r=subprocess.run([sys.executable,'-I','-B',*cmd],capture_output=True,text=True,encoding='utf8',errors='replace')
     return r.returncode==0,'\n'.join(re.sub(r'^(✓ |✗ |停：)','',x) for x in (r.stdout+r.stderr).splitlines() if x.strip())
-def feishu_table():
-    ok,text=ask(pub,'table')
-    if not ok and any(w in text for w in ('未绑定','专用飞书身份')):text+='\n本人在终端运行 python3 start.py feishu 登录，步骤见 crew-daily/references/feishu.md'
-    return ok,text
+def table():return ask(pub,'table')
 def check():
     """体检：只看不改。满足的说一声就过，不满足的给建议。"""
     got={}
@@ -41,19 +47,29 @@ def check():
         got[name]=ok;print(('✓ 满足　' if ok else '✗ 还不满足　')+name+('：'+text if '\n' not in text else ''))
         if '\n' in text:print('    '+text.replace('\n','\n    '))
         if not ok and tip:print('    建议：'+tip)
-    miss=[x for x in ('ffmpeg','ffprobe') if not shutil.which(x)]
-    item('电脑环境',not miss,'缺 '+'、'.join(miss) if miss else f'Python {sys.version.split()[0]}、FFmpeg 都有','安装 FFmpeg（Mac：brew install ffmpeg；Windows：winget install ffmpeg），装好重开终端')
+    t=None
     try:c=json.loads((folder/'config.json').read_text(encoding='utf8'))
     except FileNotFoundError:c=None;item('资料夹',False,'还没有','运行 python3 start.py profile 生成；同事给过你 profile 文件夹，就直接放到这里')
     except ValueError as e:c=None;item('资料夹',False,f'config.json 格式有误：{e}','多半少了逗号或引号，让 AI 帮你改')
+    if c:t=crew();P=t.P;u=t.using();blank=[k for k,v in t.chosen().items() if not v] if 'tools' in c else []
+    miss=[x for x in ('ffmpeg','ffprobe') if not shutil.which(x)]
+    item('电脑环境',not miss,'缺 '+'、'.join(miss) if miss else f'Python {sys.version.split()[0]}、FFmpeg 都有','运行 python3 start.py setup 自动装')
     if c:
+        if blank:print(f'○ 可以选　还有 {len(blank)} 样工具没选，先用默认的：'+'、'.join(f'{k}={u[k]}' for k in blank)+'。运行 python3 start.py choose 看怎么选')
         demo=[n for n,v in (('账号',[s.get('feishu_account','') for s in c['seats'].values()]),('产品',[p.get('name','') for p in c['products'].values()])) if any(str(x).startswith('示例') for x in v)]
         item('资料夹',not demo,'、'.join(demo)+'还是示例' if demo else '账号和产品都填了','把你的账号和产品一项一项告诉 AI，让它填进 profile/config.json')
-        loc=ask(pub,'doctor','--only','素材盘');item('素材存放位置',loc[0],loc[1].split('\n')[0].replace('素材盘：',''),'在 config.json 的 share_prefix 写上 NAS、移动硬盘或本地文件夹的完整路径，并确认已经连上')
-        t=feishu_table();item('飞书表格',t[0],t[1].replace('\n以上只是检查，什么都没改。','\n'),'没处理好之前，写稿和剪辑照常能用')
-        if c.get('seats') and '账号' not in demo:tf=ask(pub,'doctor','--only','TakeFlow');item('TakeFlow 定时发布',tf[0],tf[1].split('\n')[0].replace('TakeFlow：',''),'不用 TakeFlow 就跳过，按排期表自己手动发；要用就照 crew-publish/references/install.md 装')
-    print('\n现在能做：'+('写稿、配音、剪辑' if got['电脑环境'] else '先补电脑环境')+('、登记和排期' if got.get('飞书表格') and got.get('素材存放位置') and got.get('资料夹') else '')+('、定时发布' if got.get('飞书表格') and got.get('TakeFlow 定时发布') else ''))
-    need=[k for k,v in got.items() if not v and k!='TakeFlow 定时发布']
+        loc=ask(pub,'doctor','--only','素材盘');item('素材存放位置',loc[0],loc[1].split('\n')[0].replace('素材盘：',''),'告诉 AI 素材放在哪个文件夹，运行 python3 start.py choose files=文件夹位置；没有就用 files=default，在用户文件夹里新建一个')
+        ok,text=table();item('记录表（'+P.T()+'）',ok,text.replace('\n以上只是检查，什么都没改。','\n'),'没处理好之前，写稿和剪辑照常能用');got['记录表']=got.pop('记录表（'+P.T()+'）')
+        if u['voice']=='elevenlabs':v=t.state('elevenlabs')
+        elif u['voice']=='kokoro':v=(t.kokoro_ok(),'Kokoro 装好了，免费' if t.kokoro_ok() else 'Kokoro 还没装')
+        else:v=(True,'自己录，或用别的软件配好放进来')
+        item('配音',*v,'运行 python3 start.py '+('connect elevenlabs（本人在终端运行）' if u['voice']=='elevenlabs' else 'setup 自动装'))
+        if u['publish']=='takeflow':
+            tf=ask(pub,'doctor','--only','TakeFlow') if '账号' not in demo else (False,'先填好账号再看');item('TakeFlow 定时发布',tf[0],tf[1].split('\n')[0].replace('TakeFlow：',''),'本人在终端运行 python3 start.py connect takeflow；不想用就运行 python3 start.py choose publish=manual，改成自己手动发')
+        else:print('✓ 满足　发布：自己手动发，会给你排好时间和文案')
+        if u['transcribe']=='whisper':item('视频转文字',t.whisper_ok(),'Whisper 装好了' if t.whisper_ok() else 'Whisper 还没装','运行 python3 start.py setup 自动装')
+    print('\n现在能做：'+('写稿、剪辑' if got['电脑环境'] else '先补电脑环境')+('、配音' if got['电脑环境'] and got.get('配音') else '')+('、登记和排期' if got.get('记录表') and got.get('素材存放位置') and got.get('资料夹') else '')+('、定时发布' if got.get('记录表') and got.get('TakeFlow 定时发布') else ''))
+    need=[k for k,v in got.items() if not v]
     print('必需的都满足，不用调整。下一步试跑：python3 start.py try' if not need else '还要处理：'+'、'.join(need)+'。处理完再跑一次 python3 start.py check。')
     print('以上只是检查，什么都没改。');return not need
 def media_test():
@@ -68,11 +84,11 @@ if a.mode=='check':
     sys.exit(0 if check() else 1)
 elif a.mode=='try':
     print('试跑 1/2：用合成视频走一遍拆镜、配音、剪辑，用完自动删',flush=True);media_test();print('✓ 剪辑能用')
-    if not feishu_table()[0]:print('试跑 2/2：飞书表格还不满足，先跳过。运行 python3 start.py check 看建议');sys.exit(1)
-    print('试跑 2/2：读飞书，看今天的任务和排期预览',flush=True);bad=0
+    if not table()[0]:print('试跑 2/2：记录表还不满足，先跳过。运行 python3 start.py check 看建议');sys.exit(1)
+    print('试跑 2/2：读记录表，看今天的任务和排期预览',flush=True);bad=0
     for cmd in (('crew-daily/scripts/daily.py','today'),(pub,'plan')):
         ok,text=ask(*cmd);bad+=not ok;print(text)
-    print('\n试跑'+('完成' if not bad else '没有全部通过，看上面的提示')+'。没有写飞书，没有发布。');sys.exit(1 if bad else 0)
+    print('\n试跑'+('完成' if not bad else '没有全部通过，看上面的提示')+'。没有写记录表，没有发布。');sys.exit(1 if bad else 0)
 elif a.mode=='profile':
     if folder.exists():sys.exit(f'{folder} 已经有了，没有覆盖')
     make_profile()
@@ -80,7 +96,7 @@ elif a.mode=='install':
     py('install.py','--test')
     py('install.py','--install')
     if not folder.exists():make_profile()
-    print('技能只安装在当前项目。\n\n第一步，体检：',flush=True);check()
+    print('技能只安装在当前项目。\n\n接下来选工具。一样一样问用户，没有想法就用默认的：',flush=True);crew().choose([])
 elif a.mode=='media-test':
     media_test()
 elif a.mode=='share':
@@ -99,13 +115,11 @@ elif a.mode=='table':
 elif a.mode=='today':
     py('crew-daily/scripts/daily.py','today')
 else:
-    if not sys.stdin.isatty():sys.exit('请本人在本机终端执行，不要把授权信息发给 AI')
-    if not shutil.which('lark-cli'):sys.exit('请先安装 lark-cli，再按 crew-daily/references/feishu.md 建好应用配置。')
-    scopes='base:field:read base:table:read base:record:read'
-    if a.mode=='write':
-        if input('表格管理员同意你新增和更新记录，才输入 WRITE：')!='WRITE':sys.exit('取消')
-        scopes+=' base:record:create base:record:update'
-    print('只用本人账号。核对企业、应用与权限，不符就取消。')
-    run('lark-cli','--profile',profile()['feishu'].get('lark_profile') or 'reelcrew-for-tiktok','auth','login','--scope',scopes)
-    py(pub,'bind')
-    print('已绑定。可以运行 python3 start.py today 做只读验证，未测试写入。')
+    t=crew()
+    try:
+        if a.mode=='choose':t.choose(a.items)
+        elif a.mode=='setup':sys.exit(0 if t.setup() else 1)
+        elif len(a.items)!=1:raise t.P.Stop('写上要连接的工具，例如 python3 start.py connect notion')
+        else:t.connect(a.items[0])
+    except (t.P.Stop,OSError) as e:sys.exit(f'停：{e}')
+    except KeyboardInterrupt:sys.exit('\n停下了，做完的步骤不用重来')

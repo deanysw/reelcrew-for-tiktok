@@ -1,35 +1,43 @@
 #!/usr/bin/env python3
-"""发布排期：飞书取成片 → 排坐席和时间 → 人确认 → TakeFlow 定时 → 写回飞书 → 核对有没有公开。
-只用 Python 标准库（3.9+）；另需 lark-cli（飞书官方命令行）和 TakeFlow 本地连接器（Node 18+）。Mac / Windows 都能跑。
+"""发布排期：从记录表取成片 → 排账号和时间 → 人确认 → TakeFlow 定时，或自己手动发 → 写回记录表 → 核对有没有公开。
+只用 Python 标准库（3.9+）。记录表可以是飞书（另需 lark-cli）、Notion 或本机记录表；定时发布另需 TakeFlow 本地连接器（Node 18+）。
 
   publish.py doctor                                   检查这台电脑缺什么
   publish.py config [--share-root 路径] [--takeflow 路径] [--lark 路径] [--name 你的名字]
   publish.py plan [--max N] [--product 产品代号] [--only 编号,编号] [--start YYYY-MM-DD] [--no-file-check]   只读，出排期表
   publish.py show <plan.json>                         改过清单后重新检查，给出新确认码
-  publish.py table [--map 本工具的列=你的列] [--map-option 列:选项=你的选项] [--write]     先检查飞书表格满不满足；加 --write 才新建缺的列、记下对应关系
-  publish.py submit <plan.json> --confirm <确认码> [--only 编号,编号]     真的定时（TakeFlow + 飞书）
+  publish.py table [--map 本工具的列=你的列] [--map-option 列:选项=你的选项] [--write]     先检查记录表满不满足；加 --write 才新建缺的列、记下对应关系
+  publish.py submit <plan.json> --confirm <确认码> [--only 编号,编号]     真的定时（TakeFlow + 记录表）
+  publish.py manual <plan.json> --confirm <确认码> [--only 编号,编号]     不用 TakeFlow：把排期记进记录表，到点自己手动发
+  publish.py hold <脚本编号> [--reason 原因 | --clear]                   拦住一条不排，或放行
   publish.py verify [--days 14] [--write]             到点的查有没有公开；--write 把唯一对上的写回「已发布」
-  publish.py links <链接或文本文件>... [--write]       把账号主页上的视频链接都给它，按账号和发布时刻自动对到飞书行
+  publish.py links <链接或文本文件>... [--write]       把账号主页上的视频链接都给它，按账号和发布时刻自动对到账号行
   publish.py mark <账号行 record_id> <TikTok 视频链接> [--time-checked]   只写回一条
   publish.py requeue <账号行 record_id> [--profile-checked]   没发出去的退回，重新排
   publish.py unlock <脚本编号> --takeflow-checked      提交中断留下的「提交中」标记，核过 TakeFlow 没有任务后解除
 """
-import argparse, csv, datetime as dt, functools, hashlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, queue
+import argparse, contextlib, csv, datetime as dt, functools, hashlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, queue
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("CREW_HOME", str(Path.home() / ".reelcrew-for-tiktok")))
 LOCAL = HOME / "local.json"
+def tool_path():
+    """start.py setup 把工具装在用户主目录的 .reelcrew-for-tiktok/tools 里，这里加进查找位置。电脑上原来有的优先。"""
+    t = HOME / "tools"; d = [*t.glob("*/bin"), *t.glob("*/Scripts"), t / "node", t / "npm", Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "clipmind" / "bin"]
+    have = os.environ.get("PATH", "").split(os.pathsep); os.environ["PATH"] = os.pathsep.join(have + [str(x) for x in d if x.is_dir() and str(x) not in have])
+tool_path()
 BJ = dt.timezone(dt.timedelta(hours=8))
 ACTIVE = ("已定时", "已发布")
 LOCK = "发布提交中"
+BY_HAND = "[手动发布]"
 TT = re.compile(r"https://www\.tiktok\.com/@([^/\s?]+)/video/(\d+)")
 FIELDS = ["脚本编号", "主记录", "发布情况", "当前步骤", "发布账号", "发布连接", "素材链接", "关联脚本", "成片文件", "产品", "脚本产品",
           "英语脚本", "异常原因", "备注", "商品链接", "参考视频", "发布日期", "发布核验说明", "视频类型", "内容主题", "视频标题"]
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import feishu_table as FT
+import feishu_table as FT, tables
 M = sys.modules[__name__]
 
 
@@ -62,6 +70,21 @@ def cfg():
     return read_cfg(str(p), p.stat().st_mtime_ns)
 def local(): return load_json(LOCAL, {}) or {}
 def now_bj(): return dt.datetime.now(BJ)
+def tool(name, old, default):
+    """选了哪种工具。资料夹里没有 tools 这一段的是旧资料夹，照旧用飞书和 TakeFlow；有这一段但没选，用默认的。"""
+    t = cfg().get("tools"); return old if t is None else t.get(name) or default
+def table_kind():
+    k = tool("table", "feishu", "local")
+    if k not in tables.NAMES: raise Stop(f"config.json 里的记录表写的是「{k}」，只能是 feishu、notion 或 local")
+    return k
+def publish_kind(): return tool("publish", "takeflow", "manual")
+def T(): return tables.NAMES[table_kind()]
+def backend():
+    """飞书以外的记录表；用飞书时返回 None。"""
+    k = table_kind(); return None if k == "feishu" else _backend(k, str(profile_dir()), json.dumps(cfg().get("notion"), sort_keys=True))
+@functools.lru_cache(maxsize=4)
+def _backend(kind, folder, conf): return {"notion": tables.Notion, "local": tables.Local}[kind](M)   # folder、conf 只用来判断换没换
+def table_id(): return cfg()["feishu"]["table_id"] if table_kind() == "feishu" else backend().id
 
 def la_offset(d):
     """洛杉矶那一天白天的 UTC 偏移（小时）。美国夏令时：3 月第 2 个周日到 11 月第 1 个周日。不用 zoneinfo，因为 Windows 自带的 Python 没有时区库。"""
@@ -94,7 +117,7 @@ def bj_of(v):
 # ---------- 飞书 ----------
 def lark_bin():
     b = local().get("lark") or os.environ.get("LARK_CLI") or shutil.which("lark-cli")
-    if not b: raise Stop("没找到 lark-cli（飞书命令行）。运行 npm install -g @larksuite/cli 安装")
+    if not b: raise Stop("没找到 lark-cli（飞书命令行）。运行 python3 start.py setup 自动装")
     if os.name == "nt" and not str(b).lower().endswith(".exe"):   # npm 的 .cmd 外壳会弄坏带引号的 JSON，直接用里面的 exe
         e = Path(b).parent / "node_modules" / "@larksuite" / "cli" / "bin" / "lark-cli.exe"
         if e.exists(): b = e
@@ -121,9 +144,10 @@ def identity():
         uid=u["openId"]; app=d["appId"]
         if r.returncode or not uid or not app or d["brand"]!="feishu":raise ValueError()
     except (KeyError,TypeError,ValueError):
-        raise Stop("专用飞书身份未配置，请由本人按 feishu.md 登录并 bind") from None
+        raise Stop("专用飞书身份未配置，请本人运行 python3 start.py connect feishu") from None
     return hashlib.sha256((app+":"+uid).encode()).hexdigest(),u.get("userName")
 def check_user():
+    if table_kind()!="feishu":return   # Notion 只用本人存在这台电脑上的密钥，本机表不用登录
     pinned=local().get("user_binding")
     if not pinned or pinned!=identity()[0]:raise Stop("未绑定或飞书身份已变更，禁止借用其他登录，请重新核对本人身份")
 def cmd_bind(a):
@@ -151,6 +175,8 @@ def lark_json(*a):
 class Moved(Exception): pass
 def read_pages(fields):
     """整表读一遍，每页 2000 行。翻页时有人增删行，同一行会出现两次，这时抛 Moved。"""
+    b = backend()
+    if b: return [from_table(x) for x in b.rows([col(f) for f in fields])]
     out, seen = [], set()
     with tempfile.TemporaryDirectory() as d:
         while True:
@@ -174,6 +200,11 @@ def load_rows(fields=FIELDS, tries=4):
         except Moved: time.sleep(2 * (i + 1))
     raise Stop("总表正在被频繁增删，读了几次都对不齐。过几分钟再运行一次")
 def get(rid, *fields):
+    b = backend()
+    if b:
+        r = b.get(rid, [col(f) for f in fields])
+        if not r: raise Stop(f"{T()}里读不到这一行 {rid}")
+        return from_table(r)
     a = ["+record-get", "--record-id", rid]
     for f in fields: a += ["--field-id", col(f)]
     d = lark_json(*a)
@@ -181,6 +212,8 @@ def get(rid, *fields):
     return from_table(dict(zip(d["fields"], d["data"][0])))
 def put(rid, payload):
     """改一行（rid 为 None 时新建），返回 record_id。只写不验，验证用 put_check。"""
+    b = backend()
+    if b: return b.put(rid, to_table(payload))
     a = ["+record-upsert"] + (["--record-id", rid] if rid else []) + ["--json", json.dumps(to_table(payload), ensure_ascii=False)]
     d = lark_json(*a)
     if rid: return rid
@@ -194,7 +227,7 @@ def put_check(rid, payload):
         b = get(rid, *payload)
         if all(want[k] in flat(b.get(k)) if want[k] else not flat(b.get(k)).strip() for k in want): return
         time.sleep(1.5 * (i + 1))
-    raise Stop(f"飞书写完再读，内容对不上（行 {rid}，字段 {'、'.join(payload)}），停")
+    raise Stop(f"{T()}写完再读，内容对不上（行 {rid}，字段 {'、'.join(payload)}），停")
 
 
 # ---------- TakeFlow（走官方本地连接器，令牌留在连接器里，本脚本不读也不打印）----------
@@ -213,7 +246,7 @@ class TakeFlowError(Exception): pass
 class TakeFlow:
     def __init__(self):
         node = local().get("node") or shutil.which("node")
-        if not node: raise Stop("没找到 Node.js（18 或更高）。到 nodejs.org 下载安装")
+        if not node: raise Stop("没找到 Node.js（18 或更高）。运行 python3 start.py setup 自动装")
         self.p = subprocess.Popen([str(node), str(takeflow_server())], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1)
         self.q = queue.Queue(); self.n = 0
         threading.Thread(target=self._read, daemon=True).start()
@@ -274,7 +307,8 @@ def product_kind(r, c):
         if "link" in x and l not in x["link"]: continue
         if "link_not" in x and l in x["link_not"]: continue
         return (x["product"], "") if x.get("product") else (None, f"{x.get('why') or '产品要人工确认'}（产品 {p or '空'}，商品链接 {l or '空'}）")
-    return None, f"认不出产品：{p or '空'}"
+    k = next((k for k, x in c["products"].items() if p and p == x["name"]), None)   # 没写规则的，名字一字不差就算
+    return (k, "") if k else (None, f"认不出产品：{p or '空'}")
 def video_type(r):
     t = flat(r.get("视频类型")); note = cfg().get("hybrid_note_pattern")
     if "纯AI" in t: return "ai"
@@ -320,7 +354,7 @@ def published(r): return flat(r.get("发布情况")) == "已发布" or flat(r.ge
 def dup_reasons(rows, rid, sha, no, c):
     """重复 = 自己发过 / 同脚本已有有效账号行 / 同编号的另一条发过 / 同一个成片文件在别处出现过。"""
     why = []; me = next((r for r in rows if r["record_id"] == rid), None); alias = c["number_alias"]
-    if me is None: return ["飞书里读不到这一行"]
+    if me is None: return [f"{T()}里读不到这一行"]
     if published(me): why.append("这条已经发布过")
     same = {r["record_id"] for r in rows if is_master(r) and num(r.get("脚本编号")) == num(no) and not (r["record_id"] in alias or rid in alias)} | {rid}
     for r in rows:
@@ -344,7 +378,7 @@ def occupancy(rows, c):
         if not s: continue
         t = bj_of(r.get("发布日期"))
         if t is None:
-            if flat(r.get("发布情况")) == "已定时": bad[s] = f"飞书行 {r['record_id']} 已定时，但看不出是几点"
+            if flat(r.get("发布情况")) == "已定时": bad[s] = f"{T()}里 {r['record_id']} 这一行已定时，但看不出是几点"
             continue
         d = bj_to_la(t).date().isoformat(); occ.add((s, t.strftime("%Y-%m-%d %H:%M"))); day[(s, d)] = day.get((s, d), 0) + 1
         for m in links(r):
@@ -370,10 +404,10 @@ def build_plan(rows, c, now=None, start=None, only=None, product=None, limit=Non
         if product and k != product: continue
         fin = final_of(r, raw) if raw else None; vt = video_type(r)
         if not raw: why = "没有脚本编号"
-        elif flat(r.get("异常原因")).strip(): why = "飞书「异常原因」：" + " ".join(flat(r.get("异常原因")).split())[:60]
-        elif flat(r.get("发布情况")) == "不发布": why = f"飞书已标「{shown('发布情况', '不发布')}」"
+        elif flat(r.get("异常原因")).strip(): why = "「异常原因」有内容：" + " ".join(flat(r.get("异常原因")).split())[:60]
+        elif flat(r.get("发布情况")) == "不发布": why = f"已标「{shown('发布情况', '不发布')}」"
         elif "发布前须解除" in flat(r.get("备注")): why = "备注写着「发布前须解除」"
-        elif vt not in c["video_types_on_takeflow"]: why = f"{TYPE_ZH[vt]} {c.get('other_channel_note') or '不走 TakeFlow 账号'}"
+        elif publish_kind() == "takeflow" and vt not in c["video_types_on_takeflow"]: why = f"{TYPE_ZH[vt]} {c.get('other_channel_note') or '不走 TakeFlow 账号'}"
         elif k is None: pass
         elif not fin: why = "「成片文件」列里没有这条的文件路径和校验码"
         elif hold_reason(no, fin[1], holds): why = hold_reason(no, fin[1], holds)
@@ -445,7 +479,7 @@ def print_plan(items, skip, path):
     for x in items: print(f"  {x['number']}  {x['feishu_product']}  {x['seat']}号 @{x['handle']}  LA {x['la']} / 北京 {x['bj']}\n      {x['caption']}")
     if skip:
         g = {}
-        for x in skip: g.setdefault(re.sub(r"[：:].*", "", x["why"]) if x["why"].startswith(("素材盘", "飞书")) else x["why"], []).append(x["number"])
+        for x in skip: g.setdefault(re.sub(r"[：:].*", "", x["why"]) if x["why"].startswith(("素材盘", "「异常原因」")) else x["why"], []).append(x["number"])
         print(f"\n没排 {len(skip)} 条：")
         for w, n in sorted(g.items(), key=lambda kv: -len(kv[1])): print(f"  {len(n)} 条  {w}  （{'、'.join(n[:6])}{'…' if len(n) > 6 else ''}）")
     print(f"\n清单文件：{path}")
@@ -458,7 +492,7 @@ def cmd_plan(a):
     d = out_dir("plan"); write_tables(d, items, skip); p = d / "plan.json"
     save_json(p, {"made_at": now_bj().isoformat(timespec="seconds"), "file_checked": not a.no_file_check, "items": items, "skipped": skip})
     print_plan(items, skip, p)
-    if items: print(f"确认码：{code_of(items)}   （人看过、同意之后，才用它提交）")
+    if items: print(f"确认码：{code_of(items)}   （人看过、同意之后，才用它" + ("提交）" if publish_kind() == "takeflow" else "记排期：manual）"))
 def cmd_show(a):
     j = load_json(a.plan); bad = check_items(j["items"], cfg()); write_tables(Path(a.plan).resolve().parent, j["items"], j.get("skipped", [])); print_plan(j["items"], [], a.plan)
     if bad: raise Stop("清单有问题，先改：\n  " + "\n  ".join(bad))
@@ -485,13 +519,13 @@ def submit_one(tf, it, seats, c):
         h = hashlib.sha256()
         with open(src, "rb") as fh:
             for b in iter(lambda: fh.read(1 << 20), b""): h.update(b)
-        if h.hexdigest() != it["sha256"]: raise Stop("成片文件和飞书登记的不是同一个版本（校验码不一致）")
+        if h.hexdigest() != it["sha256"]: raise Stop("成片文件和登记的不是同一个版本（校验码不一致）")
         # 提交前现读全表：防止出清单之后别人已经排了
         rows = load_rows(); me = next((r for r in rows if r["record_id"] == rid), {}); ex = flat(me.get("异常原因")).strip()
         why = dup_reasons(rows, rid, it["sha256"], it["script_number"], c) + [x for x in [hold_reason(no, it["sha256"], load_holds())] if x]
         if why: raise Stop("；".join(why))
-        if flat(me.get("当前步骤")) != "待排期": raise Stop(f"飞书步骤现在是「{shown('当前步骤', flat(me.get('当前步骤')))}」，不是「{shown('当前步骤', '待排期')}」")
-        if ex and not (LOCK in ex and st.get("token") and st["token"] in ex): raise Stop(f"飞书「异常原因」有内容：{ex[:80]}")
+        if flat(me.get("当前步骤")) != "待排期": raise Stop(f"{T()}里的步骤现在是「{shown('当前步骤', flat(me.get('当前步骤')))}」，不是「{shown('当前步骤', '待排期')}」")
+        if ex and not (LOCK in ex and st.get("token") and st["token"] in ex): raise Stop(f"「异常原因」有内容：{ex[:80]}")
         occ, day, _, bad = occupancy(rows, c)
         if s in bad: raise Stop(bad[s])
         if (s, it["bj"]) in occ: raise Stop(f"{s} 号坐席 {it['bj']} 已经有别的视频，重新出一次清单")
@@ -547,7 +581,7 @@ def submit_one(tf, it, seats, c):
             "发布日期": it["bj"], "发布时间说明": f"洛杉矶 {it['la']}；北京时间 {it['bj']}", "发布情况": ["已定时"], "当前步骤": ["已排期"],
             "发布核验说明": f"{tag} TakeFlow 主任务 {st['main']} / 子任务 {st['sub']}{plan_t}。提交人 {local().get('name') or '未署名'}。公开后再填 TikTok 链接。"}); save()
     b = get(st["feishu_row"], "发布情况", "发布核验说明")
-    if flat(b.get("发布情况")) not in ACTIVE or st["main"] not in flat(b.get("发布核验说明")): raise Stop(f"飞书账号行 {st['feishu_row']} 读回来不对")
+    if flat(b.get("发布情况")) not in ACTIVE or st["main"] not in flat(b.get("发布核验说明")): raise Stop(f"{T()}里的账号行 {st['feishu_row']} 读回来不对")
     if not st.get("done"):
         cur = get(rid, "当前步骤", "异常原因")
         if flat(cur.get("当前步骤")) == "待排期": put_check(rid, {"当前步骤": ["已排期"]})
@@ -566,8 +600,9 @@ def submit_safe(tf, it, seats, c):
         raise
 def cmd_submit(a):
     c = cfg(); j = load_json(a.plan); items = j["items"]
+    if publish_kind() != "takeflow": raise Stop("现在选的是手动发布，不会用 TakeFlow。记排期用 manual；想改用 TakeFlow，先运行 start.py choose publish=takeflow")
     if a.confirm != code_of(items): raise Stop("确认码不对。清单出完之后改过的话，先运行 show 重新给人看一遍")
-    if not local().get("name"): raise Stop("先运行 publish.py config --name 你的名字（会记在飞书里，方便同事知道是谁提交的）")
+    if not local().get("name"): raise Stop("先运行 publish.py config --name 你的名字（会记在记录表里，方便同事知道是谁提交的）")
     if a.only: keep = set(re.split(r"[,，\s]+", a.only)); items = [x for x in items if x["number"] in keep]
     if not items: raise Stop("没有要提交的条")
     todo = [x for x in items if not (load_json(ev_file(x["number"]), {}) or {}).get("main")]
@@ -605,7 +640,7 @@ def due_rows(rows, c, now, days):
         t = planned(r)
         if t is None or not now - dt.timedelta(days=days) <= t <= now - dt.timedelta(minutes=20): continue
         k = re.search(r"\[takeflow-planned:(\d+)/(\d+)\]", flat(r.get("发布核验说明")))
-        out.append({"rid": r["record_id"], "t": t, "handle": seat_of[flat(r.get("发布账号"))]["handle"], "cap": flat(r.get("视频标题")), "main": k and k.group(1), "sub": k and k.group(2)})
+        out.append({"rid": r["record_id"], "t": t, "handle": seat_of[flat(r.get("发布账号"))]["handle"], "cap": flat(r.get("视频标题")), "main": k and k.group(1), "sub": k and k.group(2), "manual": BY_HAND in flat(r.get("发布核验说明"))})
     return sorted(out, key=lambda x: x["t"])
 def match_public(due, vids, used):
     """文案对上、发布时间在计划后 -5 到 60 分钟、行和视频互为唯一，才算同一条。"""
@@ -619,12 +654,12 @@ def id_time(vid):
     """TikTok 视频号的前半段就是创建时刻，实测都在计划时间后几分钟内。"""
     n = int(vid) >> 32; return dt.datetime.fromtimestamp(n, BJ) if 1_400_000_000 < n < 4_000_000_000 else None
 def match_links(due, urls, used):
-    """链接 → 飞书行：同账号、视频时刻在计划前 5 分钟到后 30 分钟、互为唯一。返回 ({行: 链接}, 没对上的 [(链接, 原因)])。"""
+    """链接 → 账号行：同账号、视频时刻在计划前 5 分钟到后 30 分钟（手动发的放宽到前 12 小时到后 24 小时）、互为唯一。返回 ({行: 链接}, 没对上的 [(链接, 原因)])。"""
     hit, left, n = {}, [], {}
     for u, h, v in urls:
         t = id_time(v)
         if v in used: continue   # 已经填过，正常
-        c = [d for d in due if d["handle"].lower() == h.lower() and t and dt.timedelta(minutes=-5) <= t - d["t"] <= dt.timedelta(minutes=30)]
+        c = [d for d in due if d["handle"].lower() == h.lower() and t and (dt.timedelta(hours=-12) <= t - d["t"] <= dt.timedelta(hours=24) if d.get("manual") else dt.timedelta(minutes=-5) <= t - d["t"] <= dt.timedelta(minutes=30))]
         if len(c) == 1: hit.setdefault(c[0]["rid"], []).append(u)
         elif c: left.append((u, "对上了不止一行，用 mark 单独写"))
     for rid in [r for r, us in hit.items() if len(us) > 1]: left += [(u, "同一行对上了不止一个视频，用 mark 单独写") for u in hit.pop(rid)]
@@ -645,22 +680,24 @@ def cmd_verify(a):
     c = cfg(); rows = load_rows(); now = now_bj(); due = due_rows(rows, c, now, a.days)
     if not due: print("没有到点还没核对的视频。"); return 0
     used = {v for r in rows for _, v in TT.findall(flat(r.get("发布连接")))}
-    with TakeFlow() as tf:
+    for d in due: d["st"] = None
+    vids, unread = {}, {}
+    with (TakeFlow() if any(d["main"] for d in due) else contextlib.nullcontext()) as tf:
         for d in due:
-            d["st"] = None
             if d["main"]:
                 try: x = next((x for x in sub_tasks(tf, d["main"]) if str(x.get("taskId")) == d["sub"]), None); d["st"] = x and str(x.get("status")); d["pub"] = x and str(x.get("publishStatus"))
                 except (TakeFlowError, TimeoutError): pass
-        vids, unread = public_videos(tf, sorted({d["handle"] for d in due}))
+        if tf: vids, unread = public_videos(tf, sorted({d["handle"] for d in due}))
     hit = match_public(due, vids, used); done, bad, ask = [], [], []
     for d in due:
         d["url"] = f"https://www.tiktok.com/@{d['handle']}/video/{hit[d['rid']]['id']}" if d["rid"] in hit else ""
         if d["url"]: d["r"] = "已公开"; done.append(d)
         elif d["st"] in ("3", "4", "5"): d["r"] = f"TakeFlow {STATUS[d['st']]}，主页{'没读到' if d['handle'] in unread else '最近 10 条里没有'}"; bad.append(d)
+        elif d["manual"]: d["r"] = "手动发的，把视频链接给我就能记上"; ask.append(d)
         else: d["r"] = f"TakeFlow {STATUS.get(d['st'], '查不到')}，要人到主页找"; ask.append(d)
     p = out_dir("verify") / "核对结果.csv"
     with open(p, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f); w.writerow(["飞书行", "账号", "计划时间（北京）", "结果", "链接", "文案"])
+        w = csv.writer(f); w.writerow(["账号行", "账号", "计划时间（北京）", "结果", "链接", "文案"])
         w.writerows([[d["rid"], "@" + d["handle"], f"{d['t']:%Y-%m-%d %H:%M}", d["r"], d["url"], d["cap"]] for d in due])
     print(f"到点 {len(due)} 条：确认公开 {len(done)}，没发出去 {len(bad)}，要人看 {len(ask)}")
     for d in done + bad + ask: print(f"  {d['r']}  @{d['handle']}  北京 {d['t']:%m-%d %H:%M}  {d['rid']}  {d['url'] or d['cap'][:50]}")
@@ -668,12 +705,12 @@ def cmd_verify(a):
     if ask or bad:
         print("\n打开这些主页，把最近的视频链接复制出来（多复制几条没关系），交给 links 命令自动对：")
         for h in sorted({d["handle"] for d in ask + bad}): print(f"  https://www.tiktok.com/@{h}   找北京时间 " + "、".join(f"{d['t']:%m-%d %H:%M}" for d in ask + bad if d["handle"] == h))
-    if done and not a.write: print("\n确认公开的还没写回飞书。加 --write 写回。")
+    if done and not a.write: print(f"\n确认公开的还没写回{T()}。加 --write 写回。")
     n = 0
     for d in done if a.write else []:
         try: mark(d["rid"], d["url"], rows, c); n += 1
         except Stop as e: print(f"  ✗ {d['rid']} {e}")
-    if a.write: print(f"写回飞书「已发布」{n} 条。")
+    if a.write: print(f"写回{T()}「已发布」{n} 条。")
     print(f"结果表：{p}")
 def cmd_links(a):
     text = "\n".join(Path(x).read_text(encoding="utf-8") if len(x) < 300 and Path(x).is_file() else x for x in a.links)
@@ -684,11 +721,11 @@ def cmd_links(a):
     print(f"收到 {len(urls)} 个链接，对上 {len(hit)} 行；还有 {len(due) - len(hit)} 行到点了没对上")
     for rid, u in hit.items(): print(f"  @{by[rid]['handle']}  北京 {by[rid]['t']:%m-%d %H:%M}  {rid}  {u}\n      {by[rid]['cap'][:70]}")
     for u, w in left: print(f"  ？ {u}  {w}")
-    if hit and not a.write: print("\n还没写回飞书。加 --write 写回。")
+    if hit and not a.write: print(f"\n还没写回{T()}。加 --write 写回。")
     for rid, u in hit.items() if a.write else []:
         try: mark(rid, u, rows, c); n += 1
         except Stop as e: print(f"  ✗ {rid} {e}")
-    if a.write: print(f"写回飞书「已发布」{n} 条。")
+    if a.write: print(f"写回{T()}「已发布」{n} 条。")
 def mark(rid, url, rows, c, time_checked=True):
     m = TT.fullmatch(url.split("?")[0].strip())
     if not m: raise Stop("要完整的 TikTok 视频链接，像 https://www.tiktok.com/@账号/video/数字")
@@ -708,12 +745,47 @@ def mark(rid, url, rows, c, time_checked=True):
         if flat(get(x, "当前步骤").get("当前步骤")) in ("已排期", "待排期"): put_check(x, {"当前步骤": ["已发布"]})
     print(f"  ✓ 已写回 {rid} {url}")
 def cmd_mark(a): mark(a.record_id, a.url, load_rows(["发布连接"]), cfg(), a.time_checked)
+def cmd_manual(a):
+    """不用 TakeFlow 时：把看过的排期记进记录表，到点由人自己发。不发布任何东西。"""
+    c = cfg(); items = (load_json(a.plan) or {}).get("items") or []
+    if a.confirm != code_of(items): raise Stop("确认码不对。清单改过的话，先运行 show 重新给人看一遍")
+    if a.only: keep = set(re.split(r"[,，\s]+", a.only)); items = [x for x in items if x["number"] in keep]
+    if not items: raise Stop("没有要记的条")
+    bad = check_items(items, c)
+    if bad: raise Stop("清单有问题，一条都没记：\n  " + "\n  ".join(bad))
+    FT.require(M, [k for k in FT.SPEC if k not in FT.READ_ONLY and not k.startswith("广告")]); ok = 0
+    for it in items:
+        rows = load_rows(); rid = it["record_id"]; me = next((r for r in rows if r["record_id"] == rid), {}); occ = occupancy(rows, c)[0]
+        why = dup_reasons(rows, rid, it["sha256"], it["script_number"], c)
+        if flat(me.get("当前步骤")) != "待排期": why.append(f"步骤不是「{shown('当前步骤', '待排期')}」")
+        if flat(me.get("异常原因")).strip(): why.append("「异常原因」有内容")
+        if (str(it["seat"]), it["bj"]) in occ: why.append("这个账号这个时间已经有别的视频")
+        if why: print(f"✗ {it['number']}  {'；'.join(why)}"); continue
+        new = put(None, {"关联脚本": [{"id": rid}], "发布账号": [it["feishu_account"]], "产品": [it["feishu_product"]], "视频标题": it["caption"], "素材链接": f"{it['smb_path']}\n账号：@{it['handle']}\n成片 SHA256：{it['sha256']}",
+                         "发布日期": it["bj"], "发布时间说明": f"洛杉矶 {it['la']}；北京时间 {it['bj']}", "发布情况": ["已定时"], "当前步骤": ["已排期"], "发布核验说明": f"{BY_HAND} 到点由人自己发，发完填 TikTok 链接。"})
+        if flat(get(new, "发布情况").get("发布情况")) != "已定时": raise Stop(f"{T()}里的账号行 {new} 读回来不对")
+        put_check(rid, {"当前步骤": ["已排期"]}); ok += 1
+        print(f"✓ {it['number']}  北京 {it['bj']}  @{it['handle']}  账号行 {new}\n    视频：{local_path(it['smb_path'], c)}\n    文案：{it['caption']}")
+    print(f"\n记好 {ok} 条，没记 {len(items) - ok} 条。**还没有发布**，到点在 TikTok 上自己发。发完把视频链接给我，用 links 记上。"); return 0 if ok == len(items) else 1
+def cmd_hold(a):
+    if bool(a.reason) == a.clear: raise Stop("写 --reason 原因 拦住，或 --clear 放行，二选一")
+    hit = [r for r in load_rows(["脚本编号", "主记录", "异常原因"]) if is_master(r) and num(r.get("脚本编号")) == a.number]
+    if len(hit) != 1: raise Stop(f"编号 {a.number} 找到 {len(hit)} 行，应该正好 1 行")
+    if LOCK in flat(hit[0].get("异常原因")): raise Stop("这一条正在提交，不能改。提交断了的话用 unlock")
+    put_check(hit[0]["record_id"], {"异常原因": a.reason}); print(f"✓ {a.number} " + ("放行了，下次会排" if a.clear else f"拦住了，不会被排：{a.reason}"))
 def cmd_requeue(a):
     rows = load_rows(); r = next((x for x in rows if x["record_id"] == a.record_id), None)
     if not r or is_master(r): raise Stop("找不到这个账号行")
     if flat(r.get("发布情况")) != "已定时": raise Stop(f"这一行现在是「{flat(r.get('发布情况'))}」，不能退回")
     k = re.search(r"\[takeflow-planned:(\d+)/(\d+)\]", flat(r.get("发布核验说明")))
-    if not k: raise Stop("这一行没有 TakeFlow 任务号，不能自动退回")
+    hand = BY_HAND in flat(r.get("发布核验说明"))
+    if not k and not hand: raise Stop("这一行没有 TakeFlow 任务号，不能自动退回")
+    if hand:
+        if not a.profile_checked: raise Stop("先打开账号主页看一眼，确认这条没发出去，再加 --profile-checked")
+        put_check(a.record_id, {"发布情况": ["不发布"]})
+        for m in links(r):
+            if flat(get(m, "当前步骤").get("当前步骤")) == "已排期": put_check(m, {"当前步骤": ["待排期"]})
+        print("已退回，下次 plan 会重新排。"); return
     with TakeFlow() as tf: x = next((x for x in sub_tasks(tf, k.group(1)) if str(x.get("taskId")) == k.group(2)), None)
     s = x and str(x.get("status"))
     if s not in ("3", "4", "5"): raise Stop(f"TakeFlow 状态是「{STATUS.get(s, '查不到')}」，不是失败、超时或取消，不能退回（会发两遍）")
@@ -754,10 +826,10 @@ def cmd_doctor(a):
     def py():
         if sys.version_info < (3, 9): raise Stop(sys.version.split()[0])
         return sys.version.split()[0]
-    def feishu():
+    def feishu():   # 记录表：飞书、Notion 或本机
         r = FT.inspect(M, c, FT.read_fields(M), skip=FT.ready(M, c))
         if not r["ok"]: raise Stop("能读到表格，但列或选项还不满足")
-        return f"能读视频总表，{len(FT.SPEC)} 列的类型和选项都对得上"
+        return f"{T()}能读，{len(FT.SPEC)} 列的类型和选项都对得上"
     def tfc():
         with TakeFlow() as tf:
             i = tf.call("get_server_info")
@@ -773,8 +845,8 @@ def cmd_doctor(a):
         if not local().get("name"): raise Stop("还没填")
         return local()["name"]
     chk("Python", py, "装 3.9 或更新的 Python")
-    chk("飞书", feishu, "连不上就按 feishu.md 登录和 bind；列或选项不满足就运行 publish.py table，看缺什么")
-    chk("TakeFlow", tfc, "装 Node.js 18+ 和 TakeFlow 本地连接器，运行它的一键安装，用你的 TakeFlow 账号登录；连接器不在默认位置时 publish.py config --takeflow <文件夹>")
+    chk("记录表", feishu, "连不上就运行 start.py connect，步骤见 docs/connect.md；列或选项不满足就运行 publish.py table，看缺什么")
+    if publish_kind() == "takeflow" or a.only == "TakeFlow": chk("TakeFlow", tfc, "装 Node.js 18+ 和 TakeFlow 本地连接器，运行它的一键安装，用你的 TakeFlow 账号登录；连接器不在默认位置时 publish.py config --takeflow <文件夹>")
     chk("素材盘", share, "先连上素材盘（config.json 的 share_prefix）；Windows 或挂载位置不同时 publish.py config --share-root <这台电脑上的位置>")
     chk("你的名字", who, "publish.py config --name 你的名字")
     if a.only: return 1 if bad else 0
@@ -796,6 +868,8 @@ def main(argv=None):
     add("plan", cmd_plan, ("--max", {"type": int}), ("--product", {}), ("--only", {}), ("--start", {}), ("--no-file-check", flag))
     add("show", cmd_show, ("plan", {}))
     add("submit", cmd_submit, ("plan", {}), ("--confirm", {"required": True}), ("--only", {}))
+    add("manual", cmd_manual, ("plan", {}), ("--confirm", {"required": True}), ("--only", {}))
+    add("hold", cmd_hold, ("number", {}), ("--reason", {}), ("--clear", flag))
     add("verify", cmd_verify, ("--days", {"type": int, "default": 14}), ("--write", flag))
     add("links", cmd_links, ("links", {"nargs": "+"}), ("--days", {"type": int, "default": 14}), ("--write", flag))
     add("mark", cmd_mark, ("record_id", {}), ("url", {}), ("--time-checked", flag))
@@ -809,7 +883,7 @@ def cli(fn):
     os.umask(0o077)
     op=sys.argv[1] if len(sys.argv)>1 else ""
     if op in ("-h","--help","config","bind") or not op:return fn()
-    changes=op in ("submit","release","mark","unlock","requeue") or any(x.startswith("--w") for x in sys.argv[2:])
+    changes=op in ("submit","manual","hold","release","mark","unlock","requeue") or any(x.startswith("--w") for x in sys.argv[2:])
     if changes:
         # 提交会真的发出去，unlock 和 requeue 用错会重复发：这三个要本人在终端确认。其余的先预览、用户在对话里同意即可。
         if op in ("submit","unlock","requeue") and (not sys.stdin.isatty() or input("核对过本批清单和 TakeFlow 后，输入 "+op+" 确认执行：")!=op):
