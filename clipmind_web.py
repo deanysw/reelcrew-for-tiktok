@@ -46,7 +46,7 @@ def catalog(lib):
         rows.append(dict(id=sid,product=val('product') or '未识别',title=val('shot_title') or '未命名镜头',desc=val('description'),scene=val('scene'),type=val('shot_type'),
             risk=val('risk_status') or ('待核' if t else '待打标'),sec=round(length,2),action=val('action'),points=val('selling_points'),usage=[str(x) for x in usage] if isinstance(usage,list) else [str(usage)],
             hook=score if isinstance(score,(int,float)) else 0,notes=val('notes'),more=' · '.join(filter(None,map(val,['objects','visible_objects','location','people','camera','camera_angle']))),
-            source=str(s['source']),date=str(s.get('recorded_at') or s.get('created') or '')[:10],used=used.get(sid,0),frames=frames))
+            source=str(s['source']),file=os.path.normpath(lib/s['source']),start=round(s['start'],3),end=round(s['end'],3),date=str(s.get('recorded_at') or s.get('created') or '')[:10],used=used.get(sid,0),frames=frames))
         shots.append(s)
     if not rows:return notice('素材库里有镜头记录，但原片都不在素材库文件夹里，所以没有显示。把这句话发给 AI 助手，让它检查素材库位置。')
     def path(rel,ext):
