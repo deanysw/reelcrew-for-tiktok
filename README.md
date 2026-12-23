@@ -1,11 +1,11 @@
 # ReelCrew for TikTok
-**一整套 TikTok 短视频工作流：从写稿、剪辑，一直管到发布和加广告。**
+**一个人加一个 AI 助手，做完 TikTok 短视频的整条流程。**
 
-只想写稿、配音、剪辑，用 [ReelCrew](https://github.com/deanysw/reelcrew) 就够了。还要排期、定时发布、核对结果，用这个，ReelCrew 已经带在里面，不用再装。
+写稿 → 配音 → 配镜头 → 剪辑 → 排期 → 定时发布 → 核对 → 加进 TikTok Shop 广告。
 
-在 Codex 或 Claude Code 里打开这个文件夹，说人话就能用。写稿、配音、剪辑由 ReelCrew 做，找素材由 [ClipMind](https://github.com/deanysw/clipmind) 做，两个都已经带在里面。这个仓库补上后半段：成片登记、排期、定时发布、核对有没有公开、加进广告。
+在 Codex 或 Claude Code 里打开这个文件夹，说人话就能用。适合做 TikTok 的个人和小团队，尤其是人在国内、往美区发英文带货视频的。
 
-适合这样的团队：人在国内，往美区 TikTok 发英文视频，用飞书多维表格记进度。
+**和 ReelCrew 有什么不同**：[ReelCrew](https://github.com/deanysw/reelcrew) 做到出片为止，发哪个平台都行。这个是 TikTok 专用版，多了排期、多账号定时发布、核对有没有公开、加广告。ReelCrew 和找素材用的 [ClipMind](https://github.com/deanysw/clipmind) 都已经带在里面，不用另装。
 
 ## 搭配的工具
 都不是必须一次装齐。没有的那一步先跳过，或者手动做。
