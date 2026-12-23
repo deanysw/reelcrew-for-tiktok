@@ -9,9 +9,19 @@ page=Path(__file__).with_name('clipmind.html').read_bytes()
 def profile():
     p=Path(os.environ.get('CREW_PROFILE') or Path(__file__).with_name('profile')).expanduser()/'config.json'
     return json.loads(p.read_text(encoding='utf8')) if p.is_file() else {}
+EMPTY='还没有镜头。先把素材视频放进素材库文件夹，再让 AI 助手拆镜头、打标签，然后重新打开看板。'
+def notice(text):
+    def media(num,kind):raise ValueError()
+    return json.dumps({'note':text},ensure_ascii=False).encode(),media,0
 def catalog(lib):
     lib=lib.resolve()
-    idx=json.loads((lib/'.clipmind/index.json').read_text(encoding='utf8'))
+    if not lib.is_dir():return notice('打不开素材库文件夹：'+str(lib)+'。先确认素材盘已经连上、文件夹位置没写错，然后重新打开看板。')
+    if not (lib/'.clipmind/index.json').exists():return notice(EMPTY+'（当前文件夹：'+str(lib)+'）')
+    try:
+        idx=json.loads((lib/'.clipmind/index.json').read_text(encoding='utf8'))
+        if not isinstance(idx['shots'],dict):raise ValueError()
+    except (OSError,ValueError,KeyError,TypeError):return notice('素材库的记录读不了，可能是素材盘断开了，或者记录文件坏了。先重新连上素材盘再打开看板，还不行就把这句话发给 AI 助手。')
+    if not idx['shots']:return notice(EMPTY+'（当前文件夹：'+str(lib)+'）')
     roots=[lib]+[lib.parent/x for x in profile().get('library_extra_roots',[])]
     def allowed(rel):
         if not rel or Path(rel).is_absolute():return False
@@ -26,7 +36,7 @@ def catalog(lib):
             return ' · '.join(map(str,v)) if isinstance(v,list) else str(v)
         rows.append([sid,val('product') or '未识别',val('shot_title') or '未命名镜头',val('description'),val('scene'),val('shot_type'),val('risk_status') or '待核',round(s['end']-s['start'],2),' · '.join(filter(None,map(val,['action','selling_points','script_usage','objects','location','people','camera'])))])
         shots.append(s)
-    if not rows:raise ValueError('没有可展示的镜头')
+    if not rows:return notice('素材库里有镜头记录，但原片都不在素材库文件夹里，所以没有显示。把这句话发给 AI 助手，让它检查素材库位置。')
     def path(rel,ext):
         if not allowed(rel):return
         p=(lib/rel).resolve()
