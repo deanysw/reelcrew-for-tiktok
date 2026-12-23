@@ -5,6 +5,7 @@
 **资料夹**：产品、账号、表格编号都在 `profile/`。没有就运行 `python3 -I -B start.py profile` 生成，再一项一项问用户怎么填，不要猜。写稿前读 `profile/products.md`。`profile/` 里如果还有别的 .md，也先读，那是这个团队自己的补充规则，和这里不一样时以它为准。
 **不要把 `profile/` 的内容写进仓库里的其他文件，也不要提交或上传它。**
 
+- **用户只给了链接**：先问清或用默认位置（用户文件夹），`git clone https://github.com/deanysw/reelcrew-for-tiktok`。电脑没有 git，就下载 https://github.com/deanysw/reelcrew-for-tiktok/archive/refs/heads/main.zip 解压，文件夹改名为 `reelcrew-for-tiktok`。已经有这个文件夹就不要覆盖，用 `git pull` 更新。用户另外给了 `profile` 文件夹或压缩包，先放进项目目录再安装。
 - **第一次，按顺序做三步**：
   1. 安装：`python3 -I -B start.py install`。装完会自动体检一次，没有资料夹也会生成。
   2. 体检：`python3 -I -B start.py check`，只读。**满足的一句话带过，不要再动它。** 不满足的，用大白话说差什么、建议怎么调整，用户同意了再改，改完再体检。缺 FFmpeg 就带用户装。飞书要用户本人登录，见 `crew-daily/references/feishu.md`。TakeFlow 不用可以跳过。
