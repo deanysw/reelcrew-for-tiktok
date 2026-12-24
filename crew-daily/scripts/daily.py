@@ -144,7 +144,7 @@ def read_back(rid, want):
 def cmd_register(a):
     x = prepare(a, rows_all())
     if "already" in x: print(f"这条成片已经登记过：编号 {x['already']}，现在是「{x['step']}」。没有重复写。"); return 0
-    print(f"编号：{x['number']}（{'总表已有的行' if x['row'] else '新建一行'}）\n产品：{names()[x['product']]}\n类型：{x['type']}（按镜头标签判断，不对就告诉我）\n台词：{x['script']}\n发布文案会是：{x['caption']}\n成片存到：{Path(P.local().get('share_root') or P.cfg()['share_prefix']) / x['rel']}\n记录表步骤：{P.shown('当前步骤', '待排期')}")
+    print(f"编号：{x['number']}（{'总表已有的行' if x['row'] else '新建一行'}）\n产品：{names()[x['product']]}\n类型：{x['type']}（{'你指定的' if a.video_type else '按镜头标签判断'}，不对就告诉我）\n台词：{x['script']}\n发布文案会是：{x['caption']}\n成片存到：{Path(P.local().get('share_root') or P.cfg()['share_prefix']) / x['rel']}\n记录表步骤：{P.shown('当前步骤', '待排期')}")
     for p in x["caption_problems"]: print(f"注意，排期时会被拦下：{p}")
     if {"纯实拍": "real", "AI+实拍": "hybrid"}[x["type"]] not in P.cfg()["video_types_on_takeflow"]: print("注意：开头是 AI 画面，排期时会跳过。" + (P.cfg().get("other_channel_note") or ""))
     if x["reference"]: print(f"参考视频：{flat((x['row'] or {}).get('参考视频')).strip() or x['reference']}")

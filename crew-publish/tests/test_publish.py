@@ -171,6 +171,15 @@ class Verify(Base):
         self.assertEqual(self.run_("links", *urls), 0); self.assertNotIn("已发布", str(self.db())); self.assertEqual(self.run_("links", " ".join(urls), "--write"), 0)
         self.assertEqual([r["发布账号"] for r in self.db().values() if r.get("发布情况") == ["已发布"]], [[items[0]["feishu_account"]]])
         rid = next(k for k, r in self.db().items() if r.get("发布账号") == [items[1]["feishu_account"]]); self.assertEqual(self.run_("mark", rid, urls[1]), 2); self.assertEqual(self.run_("mark", rid, urls[1], "--time-checked"), 0)
+    def test_links_say_why(self):
+        from contextlib import redirect_stdout
+        import io
+        t, items = self.scheduled(); h = items[0]["handle"]; old = (1746200000 << 32) + 5; before = str(self.db())
+        for url, why in ((f"@nobody/video/{old}", "不是配置里的账号"), (f"@{h}/video/123", "没复制完整"), (f"@{h}/video/{old}", "2025-05-02")):
+            with redirect_stdout(io.StringIO()) as out: self.assertEqual(P.cli(lambda: P.cmd_links(type("A", (), {"links": ["https://www.tiktok.com/" + url], "days": 14, "write": False}))), 1)
+            self.assertIn(why, out.getvalue())
+        rid = next(r for r in self.db() if r.startswith("recNEW")); self.assertEqual(self.run_("mark", rid, f"https://www.tiktok.com/@{self.db()[rid] and next(x['handle'] for x in items if [x['feishu_account']] == self.db()[rid]['发布账号'])}/video/123"), 2)
+        self.assertEqual(str(self.db()), before)
     def test_mark_wrong_account(self):
         self.scheduled(); rid = next(r for r in self.db() if r.startswith("recNEW")); self.assertEqual(self.run_("mark", rid, "https://www.tiktok.com/@nobody/video/1"), 2)
     def test_requeue(self):

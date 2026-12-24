@@ -3,7 +3,7 @@
 只有选了下面这些工具才要做，没选就跳过。先看自己选了什么：`python3 start.py choose`。
 
 **通用规矩**
-- 都在你自己的终端里做，一次连一个：`python3 start.py connect 工具名`。Mac 也可以双击「连接账号.command」。
+- 都在你自己的终端里做，一次连一个：`python3 start.py connect 工具名`。Mac 也可以双击「connect-accounts.command」。
 - 密码、密钥、验证码只填在终端或官方网页里，**不要发给 AI**。发错了就去后台作废，重新建一个。
 - 报错或看不懂，截图发给 AI（先确认图里没有密钥）。
 

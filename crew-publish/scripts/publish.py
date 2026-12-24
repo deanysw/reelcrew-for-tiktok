@@ -758,6 +758,14 @@ def cmd_verify(a):
         except Stop as e: print(f"  ✗ {d['rid']} {e}")
     if a.write: print(f"写回{T()}「已发布」{n} 条。")
     print(f"结果表：{p}")
+def why_no_match(h, v, c, due):
+    """链接没对上任何一行时，说清楚是哪里不对。"""
+    if h.lower() not in {s["handle"].lower() for s in c["seats"].values()}: return f"@{h} 不是配置里的账号，看看是不是贴错了"
+    t = id_time(v)
+    if not t: return "视频号不对，看不出是什么时候发的。链接可能没复制完整"
+    mine = [d["t"] for d in due if d["handle"].lower() == h.lower()]
+    if not mine: return f"这个视频是北京 {t:%Y-%m-%d %H:%M} 发的，但 @{h} 现在没有到点待填链接的行。排期时间过了 20 分钟才能填"
+    return f"这个视频是北京 {t:%Y-%m-%d %H:%M} 发的，和 @{h} 的排期时间差太远（最近的是 {min(mine, key=lambda x: abs(x - t)):%Y-%m-%d %H:%M}）"
 def cmd_links(a):
     text = "\n".join(Path(x).read_text(encoding="utf-8") if len(x) < 300 and Path(x).is_file() else x for x in a.links)
     urls = sorted({(m.group(0), m.group(1), m.group(2)) for m in TT.finditer(text)})
@@ -766,12 +774,16 @@ def cmd_links(a):
     hit, left = match_links(due, urls, used); by = {d["rid"]: d for d in due}; n = 0
     print(f"收到 {len(urls)} 个链接，对上 {len(hit)} 行；还有 {len(due) - len(hit)} 行到点了没对上")
     for rid, u in hit.items(): print(f"  @{by[rid]['handle']}  北京 {by[rid]['t']:%m-%d %H:%M}  {rid}  {u}\n      {by[rid]['cap'][:70]}")
-    for u, w in left: print(f"  ？ {u}  {w}")
+    seen = set(hit.values()) | {u for u, _ in left}; left += [(u, why_no_match(h, v, c, due)) for u, h, v in urls if u not in seen and v not in used]
+    for u, h, v in urls:
+        if v in used: print(f"  · {u}  以前填过了，不用再填")
+    for u, w in left: print(f"  ✗ 没对上：{u}\n      {w}")
     if hit and not a.write: print(f"\n还没写回{T()}。加 --write 写回。")
     for rid, u in hit.items() if a.write else []:
         try: mark(rid, u, rows, c); n += 1
         except Stop as e: print(f"  ✗ {rid} {e}")
     if a.write: print(f"写回{T()}「已发布」{n} 条。")
+    return 1 if (left and not hit) or (a.write and n < len(hit)) else 0
 def mark(rid, url, rows, c, time_checked=True):
     m = TT.fullmatch(url.split("?")[0].strip())
     if not m: raise Stop("要完整的 TikTok 视频链接，像 https://www.tiktok.com/@账号/video/数字")
@@ -780,8 +792,9 @@ def mark(rid, url, rows, c, time_checked=True):
     want = next((s["handle"] for s in c["seats"].values() if s["feishu_account"] == flat(r.get("发布账号"))), None)
     if want and want.lower() != m.group(1).lower(): raise Stop(f"链接是 @{m.group(1)} 的，这一行是 @{want} 的")
     p, v = planned(r), id_time(m.group(2))
+    if not time_checked and p and not v: raise Stop("视频号不对，看不出是什么时候发的。链接可能没复制完整，到 TikTok 重新复制一次")
     if not time_checked and p and v and not dt.timedelta(minutes=-5) <= v - p <= dt.timedelta(minutes=60):
-        raise Stop(f"这个视频是北京 {v:%m-%d %H:%M} 发的，这一行计划是 {p:%m-%d %H:%M}，多半不是同一条。确认没错再加 --time-checked")
+        raise Stop(f"这个视频是北京 {v:%Y-%m-%d %H:%M} 发的，这一行计划是 {p:%Y-%m-%d %H:%M}，多半不是同一条。确认没错再加 --time-checked")
     if any(x["record_id"] != rid and f"/video/{m.group(2)}" in flat(x.get("发布连接")) for x in rows): raise Stop("这个视频链接已经填在别的行")
     if flat(r.get("发布情况")) not in ACTIVE: raise Stop(f"这一行现在是「{flat(r.get('发布情况'))}」")
     if flat(r.get("发布情况")) in WAITING:   # 先链接、后状态：改成「已发布」时飞书会往群里发带链接的卡片
@@ -813,7 +826,7 @@ def cmd_manual(a):
         if flat(get(new, "发布情况").get("发布情况")) != wait: raise Stop(f"{T()}里的账号行 {new} 读回来不对")
         put_check(rid, {"当前步骤": ["已排期"]}); ok += 1
         print(f"✓ {it['number']}  北京 {it['bj']}  @{it['handle']}  账号行 {new}\n    视频：{local_path(it['smb_path'], c)}\n    文案：{it['caption']}")
-    print(f"\n记好 {ok} 条，没记 {len(items) - ok} 条。**还没有发布**，到点在 TikTok 上自己发。发完把视频链接给我，用 links 记上。"); return 0 if ok == len(items) else 1
+    print(f"\n记好 {ok} 条，没记 {len(items) - ok} 条。" + ("**还没有发布**，到点在 TikTok 上自己发。发完把视频链接给我，用 links 记上。" if ok else "这次什么都没写，原因见上面。")); return 0 if ok == len(items) else 1
 def cmd_hold(a):
     if bool(a.reason) == a.clear: raise Stop("写 --reason 原因 拦住，或 --clear 放行，二选一")
     hit = [r for r in load_rows(["脚本编号", "主记录", "异常原因"]) if is_master(r) and num(r.get("脚本编号")) == a.number]
