@@ -154,12 +154,21 @@ def check_user():
     if table_kind()!="feishu":return   # Notion 只用本人存在这台电脑上的密钥，本机表不用登录
     pinned=local().get("user_binding")
     if not pinned or pinned!=identity()[0]:raise Stop("未绑定或飞书身份已变更，禁止借用其他登录，请重新核对本人身份")
+def typed(question, yes, no=("n", "no", "否", "不是")):
+    """问本人一句。输错了提示重输，最多 5 次；回答否、按 Control+D 或一直输错，都算没同意。"""
+    for _ in range(5):
+        try: x = input(question).strip().lower()
+        except EOFError: return False
+        if x in yes: return True
+        if x in no: return False
+        print(f"没认出来，什么都没改。同意就输入 {yes[0]}，不同意输入 {no[0]}，再按回车。")
+    return False
 def cmd_bind(a):
     if not sys.stdin.isatty():raise Stop("请使用人本人在终端执行 bind")
     h,name=identity()
     if not name:raise Stop("未能确认飞书姓名")
-    print("请核对本人企业和账号：",name)
-    if input("本人确认后输入 BIND：")!="BIND":raise Stop("未绑定")
+    print(f"现在登录的飞书账号是：{name}")
+    if not typed("这是你本人吗？是就输入 y，不是就输入 n，再按回车：",("y","yes","是","bind")):raise Stop("没有绑定，什么都没改。账号不对的话，先换成自己的飞书登录，再运行一次")
     settings=local();settings.update(user_binding=h,name=name);save_json(LOCAL,settings)
     print("当前身份已绑定。尚未验证表格读写。")
 
@@ -931,7 +940,7 @@ def cli(fn):
     changes=op in ("submit","manual","hold","release","mark","unlock","requeue") or any(x.startswith("--w") for x in sys.argv[2:])
     if changes:
         # 提交会真的发出去，unlock 和 requeue 用错会重复发：这三个要本人在终端确认。其余的先预览、用户在对话里同意即可。
-        if op in ("submit","unlock","requeue") and (not sys.stdin.isatty() or input("核对过本批清单和 TakeFlow 后，输入 "+op+" 确认执行：")!=op):
+        if op in ("submit","unlock","requeue") and (not sys.stdin.isatty() or not typed("核对过本批清单和 TakeFlow 了吗？确认执行就输入 "+op+"，再按回车：",(op,))):
             print("未确认，没有执行。这一步要本人在自己的终端里运行",file=sys.stderr);return 2
         HOME.mkdir(parents=True,exist_ok=True)
         lock=HOME/"video-operation.lock"

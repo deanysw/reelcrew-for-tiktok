@@ -233,6 +233,19 @@ class Table(Base):
         P.cfg = self.old[1]; b = self.fields(); rc, o = self.go("--write"); self.assertEqual(rc, 2); self.assertIn("还不知道用哪张表", o); self.assertEqual(self.fields(), b)
 
 class Gate(Base):
+    def test_bind_wrong_answer_asks_again(self):
+        from unittest import mock
+        def go(*answers):
+            P.save_json(P.LOCAL, {})
+            with mock.patch.object(P.sys.stdin, "isatty", lambda: True, create=True), mock.patch.object(P, "identity", lambda: ("h1", "张三")), \
+                 mock.patch("builtins.input", side_effect=answers), mock.patch("builtins.print"):
+                try: P.cmd_bind(None)
+                except P.Stop: pass
+            return P.local().get("user_binding")
+        self.assertEqual(go("张三", "", "y"), "h1")   # 照着念了自己的名字，提示后重输
+        self.assertEqual(go(" BIND "), "h1")
+        self.assertIsNone(go("n")); self.assertIsNone(go(*["张三"] * 5)); self.assertIsNone(go(EOFError()))
+
     def test_first_time_one_by_one(self):
         """新电脑：第一次只能交 1 条，公开以后才放开。"""
         P.shutil.rmtree(P.HOME / "evidence"); p, items, _ = self.plan(); code = P.code_of(items)

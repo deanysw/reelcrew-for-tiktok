@@ -195,6 +195,6 @@ def connect_feishu():
         print("第 1 步　建一个只给自己用的飞书应用。公司有现成批准的应用，就按 Control+C 停下，先问管理员。\n　　　　 下面会给一个网址，在浏览器里打开，照着点。"); run(b, "config", "init", "--new", "--name", name)
     print("第 2 步　登录。只读：能看任务和排期预览。读写：还能登记成片、记排期、补缺的列。")
     scope = "base:field:read base:table:read base:record:read"
-    if input("要读写就输入 WRITE（表格管理员要先同意），只读直接回车：").strip() == "WRITE": scope += " base:record:create base:record:update base:field:create"
+    if P.typed("要能写表吗？（表格管理员要先同意）能写就输入 y，只看不写输入 n，再按回车：", ("y", "yes", "是", "write")): scope += " base:record:create base:record:update base:field:create"
     run(b, "--profile", name, "auth", "login", "--scope", scope); print("第 3 步　核对是不是你本人的账号。"); P.cmd_bind(None)
     print("\n回到 AI 那里说「飞书连好了」，把多维表格的网址发给它。")
