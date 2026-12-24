@@ -602,6 +602,38 @@ def submit_safe(tf, it, seats, c):
                 st.pop("token"); save_json(f, st)
             except (Stop, OSError, subprocess.SubprocessError): print(f"  {it['number']} 的「{LOCK}」标记没清掉，之后用 unlock 解除", flush=True)
         raise
+# ---------- 第一次：一条一条来 ----------
+def first_state(**kw):
+    """这台电脑第一次走通用的小记事本：试跑过没有、第一条登记的是哪个编号。只记第一次，不影响别的。"""
+    f = HOME / "first.json"; j = load_json(f, {}) or {}
+    if any(k not in j for k in kw): j = {**kw, **j}; HOME.mkdir(parents=True, exist_ok=True); save_json(f, j)
+    return j
+def first_gate(todo, checked):
+    """新电脑第一次用 TakeFlow：先只交 1 条，看到它公开了再放开。没人在旁边看着时，配置错了也最多错一条。"""
+    past = [x for x in (load_json(f, {}) or {} for f in (HOME / "evidence").glob("*.json")) if x.get("main")]
+    if checked or len(past) > 1 or not todo: return
+    if not past:
+        if len(todo) > 1: raise Stop(f"这台电脑第一次提交，先只交 1 条：在命令后面加 --only {todo[0]['number']}。这条公开以后，就能一次交多条")
+        return
+    row = past[0].get("feishu_row")
+    if row and flat(get(row, "发布连接").get("发布连接")): return
+    raise Stop("第一条还没确认公开，先别交下一条。到点以后运行 verify 核对，把链接写回去就放开了。已经在 TikTok 主页亲眼看到它，也可以在命令后面加 --first-checked")
+def cmd_first(a):
+    """只读：第一条视频走到哪一步，下一步做什么。换了对话、关了电脑，都能接着来。"""
+    j = first_state(); tf = publish_kind() == "takeflow"; ads = bool(cfg().get("ads")); rows = load_rows(); no = a.number or j.get("number")
+    main = next((r for r in rows if no and is_master(r) and num(r.get("脚本编号")) == no), None)
+    kids = [r for r in rows if main and not is_master(r) and main["record_id"] in links(r) and flat(r.get("发布情况")) in ACTIVE]; kid = kids[0] if kids else {}
+    url = flat(kid.get("发布连接")); t = planned(kid) if kid else None; when = f"北京时间 {t:%m-%d %H:%M}" if t else "排好的时间"; late = bool(t and now_bj() >= t + dt.timedelta(minutes=20))
+    steps = [("体检通过，试跑过一遍", bool(j.get("tried")), "说「体检，然后试跑一遍」。看到「试跑完成」就成了"),
+             ("剪好一条正式版并登记", bool(main), "先只做一条：写稿、配音、试片、正式版，再说「登记这条，先给我看预览」。看到「登记好了」就成了"),
+             ("排好发布时间", bool(kid), "说「排这一条的发布，先给我看账号、时间、文案」。" + ("看过没问题，AI 会给你一条命令，由你自己在终端运行" if tf else "看过没问题，让 AI 记下来，到点你自己发")),
+             ("公开了，链接也写回记录表", bool(url), (f"到点了，说「核对刚才那条发出去没有」" if late else f"现在不用做事。等到{when}" + ("" if tf else "自己在 TikTok 上发出去") + "，过 20 分钟再说「核对刚才那条发出去没有」"))]
+    if ads: steps.append(("加进广告计划", bool(flat(kid.get("广告绑定情况")) and flat(kid.get("广告素材添加状态"))), "说「把刚公开的这条加进广告，点确认前先给我看计划名」"))
+    now = next((i for i, x in enumerate(steps) if not x[1]), None)
+    print("第一条视频" + (f"（编号 {no}）" if main else "") + "：" + ("全部走通了，可以照平常的节奏做了。" if now is None else f"共 {len(steps)} 步，现在是第 {now + 1} 步。"))
+    for i, (n, ok, tip) in enumerate(steps): print(f"{'✓' if ok else '→' if i == now else '○'} {i + 1}. {n}" + (f"\n     现在做：{tip}" if i == now else ""))
+    if no and not main: print(f"注意：编号 {no} 在{T()}里找不到，可能换过表格，或者被人删了。")
+    if now is not None: print("\n以上只是查看，什么都没改。卡住了看 docs/first-run.md 的「卡住了找谁」。")
 def cmd_submit(a):
     c = cfg(); j = load_json(a.plan); items = j["items"]
     if publish_kind() != "takeflow": raise Stop("现在选的是手动发布，不会用 TakeFlow。记排期用 manual；想改用 TakeFlow，先运行 start.py choose publish=takeflow")
@@ -611,6 +643,7 @@ def cmd_submit(a):
     if not items: raise Stop("没有要提交的条")
     todo = [x for x in items if not (load_json(ev_file(x["number"]), {}) or {}).get("main")]
     bad = check_items(todo, c)
+    first_gate(todo, a.first_checked)
     if bad: raise Stop("清单有问题，一条都没提交：\n  " + "\n  ".join(bad))
     w = legacy_block(c, now_bj())
     if w: raise Stop(w)
@@ -872,7 +905,8 @@ def main(argv=None):
     add("config", cmd_config, *[(x, {}) for x in ("--share-root", "--takeflow", "--lark", "--name", "--node", "--out")])
     add("plan", cmd_plan, ("--max", {"type": int}), ("--product", {}), ("--only", {}), ("--start", {}), ("--no-file-check", flag))
     add("show", cmd_show, ("plan", {}))
-    add("submit", cmd_submit, ("plan", {}), ("--confirm", {"required": True}), ("--only", {}))
+    add("submit", cmd_submit, ("plan", {}), ("--confirm", {"required": True}), ("--only", {}), ("--first-checked", flag))
+    add("first", cmd_first, ("--number", {}))
     add("manual", cmd_manual, ("plan", {}), ("--confirm", {"required": True}), ("--only", {}))
     add("hold", cmd_hold, ("number", {}), ("--reason", {}), ("--clear", flag))
     add("verify", cmd_verify, ("--days", {"type": int, "default": 14}), ("--write", flag))

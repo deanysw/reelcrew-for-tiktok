@@ -67,6 +67,14 @@ class Flow(tp.Base):
         rc, o = self.go(P.main, "verify"); self.assertIn("把视频链接给我", o); self.assertEqual(self.tf.calls, [])
         rc, o = self.go(P.main, "links", url, "--write"); self.assertIn("「已发布」1 条", o); self.assertEqual({P.flat(r["当前步骤"]) for r in self.table_rows()}, {"已发布"}); self.assertIn(url, [P.flat(r["发布连接"]) for r in self.table_rows()])
         self.assertIn("1 条", self.go(D.main, "today")[1])
+    def test_first_run_steps(self):
+        """第一条视频走到哪一步，每一步都认得出来。"""
+        f = lambda: self.go(P.main, "first")[1]
+        self.assertIn("现在是第 1 步", f()); P.first_state(tried="x"); self.assertIn("现在是第 2 步", f())
+        no = self.register(); self.assertIn("现在是第 3 步", f()); self.assertTrue(P.first_state()["number"])
+        p, items, _ = self.plan(); self.go(P.main, "manual", p, "--confirm", P.code_of(items)); o = f(); self.assertIn("现在是第 4 步", o); self.assertIn("现在不用做事", o)
+        a = next(r for r in self.table_rows() if not P.is_master(r)); when = P.now_bj() - dt.timedelta(hours=3); P.put(a["record_id"], {"发布日期": when.strftime("%Y-%m-%d %H:%M")}); self.assertIn("到点了", f())
+        self.go(P.main, "links", f"https://www.tiktok.com/@{items[0]['handle']}/video/{(int(when.timestamp()) + 60) << 32}", "--write"); self.assertNotIn("现在是第 4 步", f())
     def test_lock_cannot_be_deleted(self):
         """有的 AI 工具拦住删文件夹：写成功就算成功，下一条命令也不能被挡住。"""
         lock = P.HOME / "video-operation.lock"; lock.mkdir(parents=True)

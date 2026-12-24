@@ -55,6 +55,7 @@ NOW = P.now_bj()
 class Base(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(dir=TMP)); P.HOME = self.d / "home"; P.LOCAL = P.HOME / "local.json"
+        for i in "ab": P.save_json(P.HOME / "evidence" / f"old-{i}.json", {"main": "old"})   # 用过两条以上的电脑，不受「第一次只交一条」限制
         share = self.d / "share"; share.mkdir(); (self.d / "lark-cli").write_text(FAKE_LARK); (self.d / "lark-cli").chmod(0o755)
         P.save_json(P.LOCAL, {"name": "测试", "lark": str(self.d / "lark-cli"), "share_root": str(share)}); os.environ["FAKE_DB"] = str(self.d / "db.json")
         self.rows = [self.master(i, share) for i in (1, 2, 3)]; self.save(); self.tf = FakeTF(); P.TakeFlow = lambda: self.tf
@@ -232,6 +233,15 @@ class Table(Base):
         P.cfg = self.old[1]; b = self.fields(); rc, o = self.go("--write"); self.assertEqual(rc, 2); self.assertIn("还不知道用哪张表", o); self.assertEqual(self.fields(), b)
 
 class Gate(Base):
+    def test_first_time_one_by_one(self):
+        """新电脑：第一次只能交 1 条，公开以后才放开。"""
+        P.shutil.rmtree(P.HOME / "evidence"); p, items, _ = self.plan(); code = P.code_of(items)
+        self.assertEqual(self.run_("submit", p, "--confirm", code), 2); self.assertEqual(self.tf.calls, [])
+        a, b = items[0]["number"], items[1]["number"]; self.assertEqual(self.run_("submit", p, "--confirm", code, "--only", a), 0)
+        self.assertEqual(self.run_("submit", p, "--confirm", code, "--only", a), 0)   # 重跑同一条没关系
+        self.assertEqual(self.run_("submit", p, "--confirm", code, "--only", b), 2); self.assertEqual(len(self.tf.tasks), 1)
+        P.put(P.load_json(P.ev_file(a))["feishu_row"], {"发布连接": "https://www.tiktok.com/@x/video/1"})
+        self.assertEqual(self.run_("submit", p, "--confirm", code, "--only", b), 0); self.assertEqual(len(self.tf.tasks), 2)
     def test_submit_stops_before_takeflow(self):
         p, items, _ = self.plan(); self.fields([x for x in self.fields() if x["name"] != "发布时间说明"])
         self.assertEqual(self.run_("submit", p, "--confirm", P.code_of(items)), 2); self.assertEqual(self.tf.tasks, {}); self.assertEqual(self.tf.calls, [])

@@ -6,7 +6,7 @@ os.chdir(root)
 os.umask(0o077)
 p=argparse.ArgumentParser()
 p.add_argument('--version',action='version',version=(root/'VERSION').read_text().strip())
-p.add_argument('mode',nargs='?',default='check',choices=['check','profile','install','choose','setup','connect','media-test','share','today','table','try'])
+p.add_argument('mode',nargs='?',default='check',choices=['check','profile','install','choose','setup','connect','media-test','share','today','table','try','first'])
 p.add_argument('items',nargs='*',help='choose：工具=选项；connect：要连接的工具')
 p.add_argument('--root',type=Path,help='素材盘挂载位置，默认用资料夹里的 share_prefix')
 p.add_argument('--write',action='store_true',help='table：新建缺的列、记下对应关系')
@@ -89,7 +89,8 @@ elif a.mode=='try':
     print('试跑 2/2：读记录表，看今天的任务和排期预览',flush=True);bad=0
     for cmd in (('crew-daily/scripts/daily.py','today'),(pub,'plan')):
         ok,text=ask(*cmd);bad+=not ok;print(text)
-    print('\n试跑'+('完成' if not bad else '没有全部通过，看上面的提示')+'。没有写记录表，没有发布。');sys.exit(1 if bad else 0)
+    if not bad:import time;crew().P.first_state(tried=time.strftime('%Y-%m-%d %H:%M'))
+    print('\n试跑'+('完成' if not bad else '没有全部通过，看上面的提示')+'。没有写记录表，没有发布。'+('' if bad else '\n下一步，走通第一条视频：python3 start.py first'));sys.exit(1 if bad else 0)
 elif a.mode=='profile':
     if folder.exists():sys.exit(f'{folder} 已经有了，没有覆盖')
     make_profile()
@@ -113,6 +114,8 @@ elif a.mode=='share':
         print('历史用量文件',found[-1] if found else '没找到，出片时会提示')
 elif a.mode=='table':
     py(pub,'table',*(['--write'] if a.write else []),*(y for x in a.map for y in ('--map',x)),*(y for x in a.map_option for y in ('--map-option',x)))
+elif a.mode=='first':
+    py(pub,'first')
 elif a.mode=='today':
     py('crew-daily/scripts/daily.py','today')
 else:
