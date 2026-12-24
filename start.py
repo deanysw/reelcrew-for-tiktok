@@ -79,7 +79,8 @@ def media_test():
         env=dict(HOME=d,TMPDIR=d,PATH=os.environ['PATH'],LANG='en_US.UTF-8',PYTHONDONTWRITEBYTECODE='1',CLIPMIND_HOME=str(tmp/'clipmind/skills/clipmind/scripts'))
         for name in ['clipmind','reelcrew']:
             shutil.copytree(root/name,tmp/name)
-            run('bash',name+'/tests/smoke.sh',cwd=d,env=env)
+            r=subprocess.run(['bash',name+'/tests/smoke.sh'],cwd=d,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf8',errors='replace')
+            if r.returncode:print(r.stdout[-3000:]);sys.exit('✗ 剪辑试跑没通过，上面是原因')
 if a.mode=='check':
     sys.exit(0 if check() else 1)
 elif a.mode=='try':

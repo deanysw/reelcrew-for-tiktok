@@ -14,7 +14,8 @@ import urllib.request, zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-VERSION = "0.4.0"
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves this folder out
+VERSION = "0.4.1"
 SCHEMA = "clipmind/v1"
 DATA = ".clipmind"
 LEGACY_DATA = (".reelcrew",)          # older libraries keep working in place

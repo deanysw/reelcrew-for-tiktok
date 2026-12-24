@@ -23,7 +23,7 @@
   "horizon_days": 14,
   "lead_minutes": 90,
   "max_per_plan": 21,
-  "_seats": "TakeFlow 坐席号 → 账号。feishu_account 是飞书「发布账号」里的选项名，handle 是 TikTok 账号名（不带 @），products 是这个账号能发的产品代号。",
+  "_seats": "编号 → 账号。handle 是 TikTok 账号名（不带 @），products 是这个账号能发的产品代号。用 TakeFlow 时编号写坐席号，自己手动发就从 1 往下排。feishu_account 是飞书或 Notion「发布账号」里的选项名，不写就和 handle 一样。最简单的完整例子见 docs/first-account.md。",
   "seats": {
     "1": {"feishu_account": "示例账号一", "handle": "example_home_1", "products": ["lamp", "lamp-mini"]},
     "2": {"feishu_account": "示例账号二", "handle": "example_home_2", "products": ["lamp", "lamp-mini"]},
@@ -47,6 +47,8 @@
     {"name": "台灯|lamp", "link": ["旧共用链接"], "product": null, "why": "这个链接以前几款共用，要人工确认是哪款"},
     {"name": "台灯|lamp", "product": "lamp"}
   ],
+  "_caption_full": "true：发布文案用整篇台词，放得下就全放，免得漏掉最后的卖点。false：只用开头一两句。",
+  "caption_full": true,
   "caption_max": 150,
   "caption_block_patterns": ["\\d+\\s*% ?off", "\\bdiscount\\b", "\\bcoupon\\b", "\\bblack friday\\b", "[$]\\s*\\d"],
   "caption_note": "折扣、价格先拦下：价格会变，要人核过才能写",

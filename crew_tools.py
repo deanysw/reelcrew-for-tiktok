@@ -31,7 +31,7 @@ def ask(*cmd, timeout=600):
     r = subprocess.run([str(x) for x in cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     return r.returncode == 0, (r.stdout + r.stderr).strip()
 def run(*cmd, **kw):
-    if subprocess.call([str(x) for x in cmd], **kw): raise P.Stop("上面这一步没装成。检查网络后重跑同一条命令，会接着装")
+    if subprocess.call([str(x) for x in cmd], **kw): raise P.Stop("上面这一步没装成。看上面几行的原因；是网络问题就重跑同一条命令，装好的不会重装")
 def chosen(): return {k: (P.cfg().get("tools") or {}).get(k) or "" for k in CHOICES}
 def using():
     """真正会用的：没选的按默认算；旧资料夹没有 tools 这一段，照旧是飞书和 TakeFlow。"""
@@ -44,7 +44,7 @@ def show_choices():
     for k, (q, opts) in CHOICES.items():
         print(f"\n{q}　" + (f"已选：{c[k]}" if c[k] else f"还没选，先按 {u[k]}"))
         for i, (o, text) in enumerate(opts.items()): print(f"  {k}={o}　{text}{'（默认）' if not i else ''}")
-    print("\n选好运行，例如：python3 start.py choose table=notion voice=kokoro" + ("\n没有想法：python3 start.py choose default，没选的都用默认的，以后随时能换。" if left else ""))
+    print("\n选好运行，例如：python3 start.py choose table=notion voice=kokoro\n素材放在指定位置：python3 start.py choose default files=文件夹位置" + ("\n没有想法：python3 start.py choose default，没选的都用默认的，以后随时能换。" if left else ""))
 def choose(items):
     if not items: return show_choices()
     new = {k: v for k, v in chosen().items()}; share = None
@@ -114,7 +114,13 @@ def modern_python():
     return None   # voice.py 找不到合适的 Python 时会自己用 uv
 def kokoro_ok():
     d = Path(os.environ.get("REELCREW_KOKORO_DIR", Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "reelcrew" / "kokoro")); return (d / "ready.json").is_file()
-def install_kokoro(): modern_python(); run(sys.executable, "-B", VOICE, "setup", stdout=subprocess.DEVNULL)
+def install_kokoro():
+    """进度直接显示；没装成就把 voice.py 说的原因带出来。"""
+    modern_python(); r = subprocess.run([sys.executable, "-B", str(VOICE), "setup"], stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    if r.returncode:
+        try: x = json.loads(r.stdout); why = f"{x['stop']}。{x['fix']}"
+        except (ValueError, KeyError): why = "没有说明原因，把上面几行发给 AI 助手"
+        raise P.Stop(why)
 def whisper_ok(): return bool(shutil.which("mlx_whisper") or shutil.which("whisper"))
 def install_whisper():
     py = modern_python(); env = TOOLS / "whisper"; exe = env / ("Scripts" if WIN else "bin") / ("python.exe" if WIN else "python")

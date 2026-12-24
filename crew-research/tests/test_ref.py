@@ -58,7 +58,7 @@ class T(unittest.TestCase):
         v = self.d / "v.mp4"; subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=180x320:d=4:r=10", "-f", "lavfi", "-i", "sine=d=4", "-pix_fmt", "yuv420p", "-shortest", str(v)], check=True)
         rc, o = self.go("add", "--video", v); self.assertEqual(rc, 0, o); i = self.ids()[0]; d = R.store() / i; self.assertTrue((d / "开头.jpg").is_file() and (d / "全片.jpg").is_file()); self.assertEqual(R.cards()[0]["look"]["seconds"], 4.0)
         self.assertEqual(self.go("add", "--to", i, "--image", d / "开头.jpg")[0], 0)
-        b = self.d / "bin"; b.mkdir(); w = b / "whisper"; w.write_text("#!%s\nimport sys,json\na=sys.argv\nopen(a[a.index('--output_dir')+1]+'/a.json','w').write(json.dumps({'text':'x','segments':[{'start':0,'text':' My tiny desk lamp'},{'start':1.5,'text':' folds up'}]}))\n" % sys.executable); w.chmod(0o755)
+        b = self.d / "bin"; b.mkdir(); w = b / "whisper"; w.write_text("#!/bin/sh\n'''exec' \"%s\" \"$0\" \"$@\"\n' '''\nimport sys,json\na=sys.argv\nopen(a[a.index('--output_dir')+1]+'/a.json','w').write(json.dumps({'text':'x','segments':[{'start':0,'text':' My tiny desk lamp'},{'start':1.5,'text':' folds up'}]}))\n" % sys.executable); w.chmod(0o755)
         which = R.shutil.which; R.shutil.which = lambda n: None if "whisper" in n else which(n); self.addCleanup(setattr, R.shutil, "which", which)
         rc, o = self.go("transcribe", i); self.assertEqual(rc, 2); self.assertIn("用户同意就运行", o)
         R.shutil.which = which; os.environ["PATH"] = f"{b}{os.pathsep}{os.environ['PATH']}"

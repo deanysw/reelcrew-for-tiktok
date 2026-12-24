@@ -32,6 +32,10 @@ tag = {"shot_title": "<img src=x onerror=alert(1)>", "description": "桌面 折�
 (T / "t.json").write_text(json.dumps([{**tag, "id": ids[0]}], ensure_ascii=False)); cli("--library", lib, "tag", "--file", T / "t.json", "--partial")
 for v in ("one", "one", "two"): cli("--library", lib, "use", ids[0], "--video", v)
 
+r = subprocess.run([sys.executable, "-I", "-B", str(S / "clipmind.py"), "--library", str(lib), "board", "--no-open"], capture_output=True, text=True, timeout=60)
+assert r.returncode == 0, r.stdout + r.stderr  # some AI apps always run python in isolated mode
+os.kill(json.loads(r.stdout)["pid"], signal.SIGTERM)
+
 before = snapshot(lib); c, h, u = up(lib); code, raw, head = get(u); assert code == 200 and b"ClipMind" in raw and "default-src 'self'" in head["Content-Security-Policy"]
 rows = json.loads(get(u + "index")[1])["rows"]; r = next(x for x in rows if x["id"] == ids[0]); i = rows.index(r)
 assert (r["used"], r["product"], r["usage"], r["frames"]) == (2, "示例产品", ["demo"], 3), r

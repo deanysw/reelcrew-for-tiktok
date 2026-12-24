@@ -61,11 +61,24 @@ class Flow(tp.Base):
         p, items, skip = self.plan(); self.assertEqual(len(items), 1, skip); code = P.code_of(items); self.assertEqual(self.go(P.main, "submit", p, "--confirm", code)[0], 2); self.assertEqual(self.go(P.main, "manual", p, "--confirm", "x")[0], 2)
         rc, o = self.go(P.main, "manual", p, "--confirm", code); self.assertEqual(rc, 0, o); self.assertIn("还没有发布", o); self.assertEqual(self.tf.calls, [])
         rc, o = self.go(P.main, "manual", p, "--confirm", code); self.assertEqual(rc, 1, o); self.assertEqual(len(self.table_rows()), 2); self.assertEqual(self.plan()[1], [])
-        a = next(r for r in self.table_rows() if not P.is_master(r)); self.assertEqual(P.links(a), {m["record_id"]}); self.assertEqual(P.bj_of(a["发布日期"]).strftime("%Y-%m-%d %H:%M"), items[0]["bj"])
+        a = next(r for r in self.table_rows() if not P.is_master(r)); self.assertEqual(P.flat(a["发布情况"]), "待手动发布"); self.assertEqual(P.links(a), {m["record_id"]}); self.assertEqual(P.bj_of(a["发布日期"]).strftime("%Y-%m-%d %H:%M"), items[0]["bj"])
         when = P.now_bj() - dt.timedelta(hours=3); P.put(a["record_id"], {"发布日期": when.strftime("%Y-%m-%d %H:%M")}); url = f"https://www.tiktok.com/@{items[0]['handle']}/video/{(int(when.timestamp()) + 7200) << 32}"
         rc, o = self.go(P.main, "verify"); self.assertIn("把视频链接给我", o); self.assertEqual(self.tf.calls, [])
         rc, o = self.go(P.main, "links", url, "--write"); self.assertIn("「已发布」1 条", o); self.assertEqual({P.flat(r["当前步骤"]) for r in self.table_rows()}, {"已发布"}); self.assertIn(url, [P.flat(r["发布连接"]) for r in self.table_rows()])
         self.assertIn("1 条", self.go(D.main, "today")[1])
+    def test_old_table(self):
+        """老表没有「待手动发布」这个选项：照旧写「已定时」，后面照样走得通。"""
+        old = FT.read_fields
+        def fields(M): f = old(M); x = f["发布情况"]; x["options"] = [o for o in x["options"] if o["name"] != "待手动发布"]; return f
+        FT.read_fields = fields; self.addCleanup(setattr, FT, "read_fields", old)
+        self.register(); p, items, _ = self.plan(); rc, o = self.go(P.main, "manual", p, "--confirm", P.code_of(items)); self.assertEqual(rc, 0, o)
+        self.assertEqual(P.flat(next(r for r in self.table_rows() if not P.is_master(r))["发布情况"]), "已定时")
+    def test_smallest_profile(self):
+        """docs/first-account.md 那份：一个账号、一个产品，不写 feishu_account。"""
+        f = self.pf / "config.json"; c = json.loads(f.read_text(encoding="utf-8")); c.update(seats={"1": {"handle": "my_lamp_shop", "products": ["mug"]}}, never_seats={}, products={"mug": {"name": "白色折叠台灯", "tags": "#DeskLamp", "ad_tag": "#DeskLamp"}}, product_rules=[{"name": "白色折叠台灯", "product": "mug"}])
+        c.pop("season"); c.pop("ads"); P.save_json(f, c); self.c = P.cfg(); self.more()
+        o = self.register(text="Would you pack a desk lamp? This white one folds up. Now it fits right in a laptop bag.\n"); self.assertIn("fits right in a laptop bag. #DeskLamp", o)
+        p, items, skip = self.plan(); self.assertEqual(len(items), 1, skip); rc, o = self.go(P.main, "manual", p, "--confirm", P.code_of(items)); self.assertEqual(rc, 0, o); self.assertNotIn("1号", self.go(P.main, "show", p)[1])
     def test_manual_requeue(self):
         self.register(); p, items, _ = self.plan(); self.go(P.main, "manual", p, "--confirm", P.code_of(items)); a = next(r["record_id"] for r in self.table_rows() if not P.is_master(r))
         self.assertEqual(self.go(P.main, "requeue", a)[0], 2); self.assertEqual(self.go(P.main, "requeue", a, "--profile-checked")[0], 0); self.assertEqual(len(self.plan()[1]), 1)

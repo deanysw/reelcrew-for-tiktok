@@ -28,7 +28,8 @@ def tool_path():
     have = os.environ.get("PATH", "").split(os.pathsep); os.environ["PATH"] = os.pathsep.join(have + [str(x) for x in d if x.is_dir() and str(x) not in have])
 tool_path()
 BJ = dt.timezone(dt.timedelta(hours=8))
-ACTIVE = ("已定时", "已发布")
+BY_HAND_WAIT = "待手动发布"   # 自己手动发的，还没到点或还没补链接；没有这个选项的表仍写「已定时」
+WAITING = ("已定时", BY_HAND_WAIT); ACTIVE = WAITING + ("已发布",)
 LOCK = "发布提交中"
 BY_HAND = "[手动发布]"
 TT = re.compile(r"https://www\.tiktok\.com/@([^/\s?]+)/video/(\d+)")
@@ -62,8 +63,11 @@ DEFAULTS = {"fields": {}, "options": {}, "slots_la": ["08:00", "13:00", "18:00"]
             "never_seats": {}, "video_types_on_takeflow": ["real"], "caption_max": 150, "caption_block_patterns": [], "caption_note": "先拦下，要人看过才能写", "number_alias": {}, "product_rules": []}
 @functools.lru_cache(maxsize=4)
 def read_cfg(path, mtime):   # mtime 只用来判断文件改没改
-    try: return {**DEFAULTS, **json.loads(Path(path).read_text(encoding="utf-8"))}
-    except (TypeError, ValueError): raise Stop(f"{path} 读不了，检查有没有少逗号、少引号") from None
+    try:
+        c = {**DEFAULTS, **json.loads(Path(path).read_text(encoding="utf-8"))}
+        for s in (c.get("seats") or {}).values(): s.setdefault("feishu_account", s.get("handle"))   # 表里的账号名，不写就和 TikTok 账号一样
+        return c
+    except (TypeError, ValueError, AttributeError): raise Stop(f"{path} 读不了，检查有没有少逗号、少引号") from None
 def cfg():
     p = profile_dir() / "config.json"
     if not p.is_file(): raise Stop(f"资料夹里没有 config.json：{p}")
@@ -319,13 +323,13 @@ ABBR = r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bvs)(?<!\bNo)(?<!\bMrs)(?<!\betc)(?<!\b
 def first_sentence(t):
     m = re.match(r"(.+?" + ABBR + r"[.?!][\"')\]”’]*)(?=\s|$)", t); return (m.group(1) if m else t).strip()
 def make_caption(script, k, c):
-    """英语脚本第一句；太短（不到 40 字符或 6 个词）就接下一句；再加产品标签。"""
+    """英语脚本第一句；太短（不到 40 字符或 6 个词）就接下一句；再加产品标签。caption_full 为真时，整篇放得下就放整篇，卖点常在最后一句。"""
     t = " ".join(str(script or "").split()); out = ""
     while t:
         s = first_sentence(t); nxt = (out + " " + s).strip()
         if out and len(nxt) > c["caption_max"]: break
         out = nxt; t = t[len(s):].strip()
-        if len(out) >= 40 and len(out.split()) >= 6: break
+        if len(out) >= 40 and len(out.split()) >= 6 and not c.get("caption_full"): break
     return f"{out} {c['products'][k]['tags']}".strip()
 def caption_problems(cap, k, c):
     body = re.sub(r"(\s*#\S+)+\s*$", "", cap or "").strip(); out = []
@@ -378,7 +382,7 @@ def occupancy(rows, c):
         if not s: continue
         t = bj_of(r.get("发布日期"))
         if t is None:
-            if flat(r.get("发布情况")) == "已定时": bad[s] = f"{T()}里 {r['record_id']} 这一行已定时，但看不出是几点"
+            if flat(r.get("发布情况")) in WAITING: bad[s] = f"{T()}里 {r['record_id']} 这一行已定时，但看不出是几点"
             continue
         d = bj_to_la(t).date().isoformat(); occ.add((s, t.strftime("%Y-%m-%d %H:%M"))); day[(s, d)] = day.get((s, d), 0) + 1
         for m in links(r):
@@ -476,7 +480,7 @@ def write_tables(d, items, skip):
         w = csv.writer(f); w.writerow(["编号", "产品", "原因"]); w.writerows([["\t" + x["number"], x["product"], x["why"]] for x in skip])
 def print_plan(items, skip, path):
     print(f"\n可以排 {len(items)} 条：")
-    for x in items: print(f"  {x['number']}  {x['feishu_product']}  {x['seat']}号 @{x['handle']}  LA {x['la']} / 北京 {x['bj']}\n      {x['caption']}")
+    for x in items: print(f"  {x['number']}  {x['feishu_product']}  {str(x['seat']) + '号 ' if publish_kind() == 'takeflow' else ''}@{x['handle']}  LA {x['la']} / 北京 {x['bj']}\n      {x['caption']}")
     if skip:
         g = {}
         for x in skip: g.setdefault(re.sub(r"[：:].*", "", x["why"]) if x["why"].startswith(("素材盘", "「异常原因」")) else x["why"], []).append(x["number"])
@@ -636,7 +640,7 @@ def planned(r):
 def due_rows(rows, c, now, days):
     seat_of = {s["feishu_account"]: s for s in c["seats"].values()}; out = []
     for r in rows:
-        if is_master(r) or flat(r.get("发布情况")) != "已定时" or flat(r.get("发布账号")) not in seat_of: continue
+        if is_master(r) or flat(r.get("发布情况")) not in WAITING or flat(r.get("发布账号")) not in seat_of: continue
         t = planned(r)
         if t is None or not now - dt.timedelta(days=days) <= t <= now - dt.timedelta(minutes=20): continue
         k = re.search(r"\[takeflow-planned:(\d+)/(\d+)\]", flat(r.get("发布核验说明")))
@@ -738,7 +742,7 @@ def mark(rid, url, rows, c, time_checked=True):
         raise Stop(f"这个视频是北京 {v:%m-%d %H:%M} 发的，这一行计划是 {p:%m-%d %H:%M}，多半不是同一条。确认没错再加 --time-checked")
     if any(x["record_id"] != rid and f"/video/{m.group(2)}" in flat(x.get("发布连接")) for x in rows): raise Stop("这个视频链接已经填在别的行")
     if flat(r.get("发布情况")) not in ACTIVE: raise Stop(f"这一行现在是「{flat(r.get('发布情况'))}」")
-    if flat(r.get("发布情况")) == "已定时":   # 先链接、后状态：改成「已发布」时飞书会往群里发带链接的卡片
+    if flat(r.get("发布情况")) in WAITING:   # 先链接、后状态：改成「已发布」时飞书会往群里发带链接的卡片
         put_check(rid, {"发布连接": url}); put_check(rid, {"发布情况": ["已发布"], "当前步骤": ["已发布"]})
     elif m.group(2) not in flat(r.get("发布连接")): raise Stop("这一行已发布，但填的是另一个链接")
     for x in links(r):
@@ -754,6 +758,7 @@ def cmd_manual(a):
     bad = check_items(items, c)
     if bad: raise Stop("清单有问题，一条都没记：\n  " + "\n  ".join(bad))
     FT.require(M, [k for k in FT.SPEC if k not in FT.READ_ONLY and not k.startswith("广告")]); ok = 0
+    opts = FT.read_fields(M).get(col("发布情况"), {}).get("options") or []; wait = BY_HAND_WAIT if any(o.get("name") == shown("发布情况", BY_HAND_WAIT) for o in opts) else "已定时"
     for it in items:
         rows = load_rows(); rid = it["record_id"]; me = next((r for r in rows if r["record_id"] == rid), {}); occ = occupancy(rows, c)[0]
         why = dup_reasons(rows, rid, it["sha256"], it["script_number"], c)
@@ -762,8 +767,8 @@ def cmd_manual(a):
         if (str(it["seat"]), it["bj"]) in occ: why.append("这个账号这个时间已经有别的视频")
         if why: print(f"✗ {it['number']}  {'；'.join(why)}"); continue
         new = put(None, {"关联脚本": [{"id": rid}], "发布账号": [it["feishu_account"]], "产品": [it["feishu_product"]], "视频标题": it["caption"], "素材链接": f"{it['smb_path']}\n账号：@{it['handle']}\n成片 SHA256：{it['sha256']}",
-                         "发布日期": it["bj"], "发布时间说明": f"洛杉矶 {it['la']}；北京时间 {it['bj']}", "发布情况": ["已定时"], "当前步骤": ["已排期"], "发布核验说明": f"{BY_HAND} 到点由人自己发，发完填 TikTok 链接。"})
-        if flat(get(new, "发布情况").get("发布情况")) != "已定时": raise Stop(f"{T()}里的账号行 {new} 读回来不对")
+                         "发布日期": it["bj"], "发布时间说明": f"洛杉矶 {it['la']}；北京时间 {it['bj']}", "发布情况": [wait], "当前步骤": ["已排期"], "发布核验说明": f"{BY_HAND} 到点由人自己发，发完填 TikTok 链接。"})
+        if flat(get(new, "发布情况").get("发布情况")) != wait: raise Stop(f"{T()}里的账号行 {new} 读回来不对")
         put_check(rid, {"当前步骤": ["已排期"]}); ok += 1
         print(f"✓ {it['number']}  北京 {it['bj']}  @{it['handle']}  账号行 {new}\n    视频：{local_path(it['smb_path'], c)}\n    文案：{it['caption']}")
     print(f"\n记好 {ok} 条，没记 {len(items) - ok} 条。**还没有发布**，到点在 TikTok 上自己发。发完把视频链接给我，用 links 记上。"); return 0 if ok == len(items) else 1
@@ -776,7 +781,7 @@ def cmd_hold(a):
 def cmd_requeue(a):
     rows = load_rows(); r = next((x for x in rows if x["record_id"] == a.record_id), None)
     if not r or is_master(r): raise Stop("找不到这个账号行")
-    if flat(r.get("发布情况")) != "已定时": raise Stop(f"这一行现在是「{flat(r.get('发布情况'))}」，不能退回")
+    if flat(r.get("发布情况")) not in WAITING: raise Stop(f"这一行现在是「{flat(r.get('发布情况'))}」，不能退回")
     k = re.search(r"\[takeflow-planned:(\d+)/(\d+)\]", flat(r.get("发布核验说明")))
     hand = BY_HAND in flat(r.get("发布核验说明"))
     if not k and not hand: raise Stop("这一行没有 TakeFlow 任务号，不能自动退回")
@@ -848,7 +853,7 @@ def cmd_doctor(a):
     chk("记录表", feishu, "连不上就运行 start.py connect，步骤见 docs/connect.md；列或选项不满足就运行 publish.py table，看缺什么")
     if publish_kind() == "takeflow" or a.only == "TakeFlow": chk("TakeFlow", tfc, "装 Node.js 18+ 和 TakeFlow 本地连接器，运行它的一键安装，用你的 TakeFlow 账号登录；连接器不在默认位置时 publish.py config --takeflow <文件夹>")
     chk("素材盘", share, "先连上素材盘（config.json 的 share_prefix）；Windows 或挂载位置不同时 publish.py config --share-root <这台电脑上的位置>")
-    chk("你的名字", who, "publish.py config --name 你的名字")
+    if table_kind() != "local" or a.only == "你的名字": chk("你的名字", who, "publish.py config --name 你的名字")
     if a.only: return 1 if bad else 0
     print("\n连接检查通过，尚未验证写权限和真实发布。" if not bad else f"\n还差 {bad} 项。"); return 1 if bad else 0
 

@@ -8,8 +8,8 @@ import publish as P
 P.check_user=lambda:None  # only for fake lark in this test process
 REAL_KINDS = P.table_kind, P.publish_kind; P.table_kind, P.publish_kind = lambda: "feishu", lambda: "takeflow"   # 这里的用例都走假飞书；其他记录表见 test_tables.py
 
-FAKE_LARK = '''#!%s
-import json, sys, os
+SHEBANG = "#!/bin/sh\n'''exec' \"%s\" \"$0\" \"$@\"\n' '''\n" % sys.executable   # 路径里有空格也能启动
+FAKE_LARK = SHEBANG + '''import json, sys, os
 db = os.environ["FAKE_DB"]; a = sys.argv[3:]; rows = json.load(open(db)); o = lambda k: a[a.index(k) + 1]
 f = [a[i + 1] for i, x in enumerate(a) if x == "--field-id"]
 if a[1] == "+record-list":
@@ -20,14 +20,14 @@ elif a[1] == "+record-get":
 elif a[1] == "+record-upsert":
     v = json.loads(o("--json"))
     if "--record-id" in a: r = next(r for r in rows if r["record_id"] == o("--record-id")); r.update(v)
-    else: r = {"record_id": "recNEW%%d" %% len(rows), **v}; rows.append(r)
+    else: r = {"record_id": "recNEW%d" % len(rows), **v}; rows.append(r)
     json.dump(rows, open(db, "w"), ensure_ascii=False); print(json.dumps({"ok": True, "data": {"record": {"record_id_list": [r["record_id"]]}}}))
 elif a[1] == "+field-list":
     x = json.load(open(db + ".fields")); n = int(o("--offset")); print(json.dumps({"ok": True, "data": {"fields": x[n:n + 100], "total": len(x)}}))
 elif a[1] == "+field-create":
     x = json.load(open(db + ".fields")); new = json.loads(o("--json")); keep = new[:int(os.environ.get("FAKE_CREATE_MAX", 99))]
     json.dump(x + keep, open(db + ".fields", "w")); print(json.dumps({"ok": len(keep) == len(new), "data": {}})); sys.exit(len(keep) != len(new))
-''' % sys.executable
+'''
 
 class FakeTF:
     """按真实返回的字段名造。files: 目录 → 文件；md5 秒传会归到旧目录，和真的一样。"""

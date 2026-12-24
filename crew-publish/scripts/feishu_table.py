@@ -131,7 +131,7 @@ def inspect(P, c, fields, maps=None, option_maps=None, skip=()):
 def definition(P, c, k, name):
     kind = SPEC[k][0]; d = {"name": name, "type": "select" if kind == "multi" else kind}
     if d["type"] == "select":
-        m = c["options"].get(k, {}); d.update(multiple=kind == "multi", options=[{"name": m.get(o, o)} for o in options_needed(c)[k] or ["不适用"]])
+        m = c["options"].get(k, {}); d.update(multiple=kind == "multi", options=[{"name": m.get(o, o)} for o in (options_needed(c)[k] or ["不适用"]) + ([P.BY_HAND_WAIT] if k == "发布情况" else [])])   # 老表没有「待手动发布」也能用，所以不算缺
     if kind == "link": d["link_table"] = P.table_id()
     if kind == "datetime": d["style"] = {"format": "yyyy-MM-dd HH:mm"}
     return d

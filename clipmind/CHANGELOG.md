@@ -2,6 +2,10 @@
 
 每次发版：改 `skills/clipmind/scripts/clipmind.py` 的 VERSION 和 pyproject.toml，在这里最上面加一节。合并到 main 后会自动发布 GitHub Release。
 
+## 0.4.1 · 2026-12-23
+
+修好一个问题：有些 AI 工具打开看板时会报错。
+
 ## 0.4.0 · 2026-12-23
 
 这一版多了一个看板：在浏览器里就能翻素材、挑镜头，不用记命令。
