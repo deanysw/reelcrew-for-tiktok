@@ -60,8 +60,8 @@ class T(tp.Base):
         rc, o = self.go("script", self.job(英语脚本=en2), "--number", no, "--write"); self.assertEqual(rc, 2); self.assertIn("--rewrite", o)
         rc, o = self.go("script", self.job(英语脚本=en2), "--number", no, "--rewrite", "换说法", "--write"); self.assertEqual(rc, 0, o); r = self.row(no); self.assertEqual(r["当前步骤"], ["待配音"])
         log = json.loads(r["脚本审核记录"]); self.assertEqual(log[1]["parent_sha"], log[0]["script_sha256"]); self.assertEqual((P.HOME / "versions" / r["record_id"] / f"{log[0]['script_sha256']}.txt").read_text("utf-8"), EN)
-        self.go("shots", no, "--ok", "--write"); self.mp3.write_bytes(b"voice-2"); rc, o = self.go("voice", no, "--audio", self.mp3, "--by", "A", "--write"); self.assertEqual(rc, 2); self.assertIn("已经有配音", o)
-        rc, o = self.go("voice", no, "--audio", self.mp3, "--by", "A", "--replace", "--write"); self.assertEqual(rc, 0, o); r = self.row(no); self.assertEqual(len(r["英语配音F"]), 1); self.assertEqual(r["当前步骤"], ["待剪辑"])
+        self.go("shots", no, "--ok", "--write"); self.assertEqual(self.go("voice", no, "--keep")[0], 2); self.assertIn("--replace", self.go("show", no)[1]); self.mp3.write_bytes(b"voice-2"); rc, o = self.go("voice", no, "--audio", self.mp3, "--by", "A", "--write"); self.assertEqual(rc, 2); self.assertIn("已经有配音", o)
+        rc, o = self.go("voice", no, "--audio", self.mp3, "--by", "A", "--replace", "--write"); self.assertEqual(rc, 0, o); r = self.row(no); self.assertEqual(len(r["英语配音F"]), 1); self.assertEqual(r["当前步骤"], ["待剪辑"]); self.assertIn(f"--product lamp --number {no}", self.go("show", no)[1])
         self.assertEqual([f.read_bytes() for f in (P.HOME / "versions" / r["record_id"]).glob("配音-*")], [b"voice-1"])
     def test_voice_refuses(self):
         no = self.new(); self.go("shots", no, "--ok", "--write"); self.sec = 8

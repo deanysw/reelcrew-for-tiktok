@@ -38,6 +38,9 @@ def why_of(r):
     t = flat(r.get("异常原因")).strip(); return "" if t.startswith((D.TRIAL, MISS + "：")) else t
 def note_of(missing=""): return "｜".join(x for x in (mark(), f"{MISS}：{missing}" if missing else "") if x) or None
 def files(r): return [x for x in r.get("配音文件") or [] if isinstance(x, dict)] if isinstance(r.get("配音文件"), list) else []
+def redo(r):
+    """稿子写着要重配，或配音以后台词又改过（改稿时在「配音说明」最后记了一行）。"""
+    return REDO in flat(r.get("画面提示")) + flat(r.get("备注")) + (flat(r.get("配音说明")).strip().splitlines() or [""])[-1]
 def shots_ok(r):
     m = re.match(OK + r"｜[\d-]+｜正文SHA256 ([0-9a-f]{64})", flat(r.get("镜头检查")).strip()); return bool(m) and m.group(1) == sha(flat(r.get("英语脚本")))
 def need_name():
@@ -147,6 +150,7 @@ def cmd_script(a):
     if same and step(r) == "待剪辑": pass   # 台词没动、只换镜头：已配好的音还能用，留在待剪辑
     else: p["当前步骤"] = ["待配音"]
     p["镜头检查"] = None; p["素材状态"] = None
+    if before and not same and files(r): p["配音说明"] = "\n".join(x for x in (flat(r.get("配音说明")).strip(), f"【ReelCrew {P.now_bj():%Y-%m-%d}】台词改过，要{REDO}。") if x)
     if r is None or miss or mark(): p["异常原因"] = note_of()
     if r is None and not mark(): p.pop("异常原因")
     head = [f"编号：{no}（{'已有的行' if r else '新建一行'}）", f"产品：{D.names()[prod]}", f"台词约 {len(words(en)) / 2.8:.0f} 秒：{en}"]
@@ -212,7 +216,7 @@ def cmd_voice(a):
     clean(r, no)
     if not a.keep and not a.audio: raise Stop("写 --audio 配音文件，或 --keep 用已有的配音")
     if a.keep and len(old) != 1: raise Stop(f"{no} 有 {len(old)} 个配音文件，要正好 1 个才能直接用")
-    if a.keep and REDO in flat(r.get("画面提示")) + flat(r.get("备注")): raise Stop(f"{no} 的稿子里写着「{REDO}」，旧配音不能用。重配：--audio 新配音 --replace")
+    if a.keep and redo(r): raise Stop(f"{no} 写着「{REDO}」，或配音以后台词改过，旧配音不能用。重配：--audio 新配音 --replace")
     if a.audio and old and not a.replace: raise Stop(f"{no} 已经有配音文件了：{'、'.join(str(x.get('name')) for x in old)}。听过、和现在的台词一致就用 --keep；要换新的加 --replace（旧文件先存一份到这台电脑）")
     note = flat(r.get("配音说明")).strip(); p = {"当前步骤": ["待剪辑"], "素材状态": ["可剪"], "异常原因": note_of()}
     if not p["异常原因"] and not flat(r.get("异常原因")).strip(): p.pop("异常原因")
@@ -260,8 +264,8 @@ def after(r):
     if s in STEPS and stuck(r): return stuck(r)
     if s == "人工剪辑": return "由人剪，AI 不碰"
     if s == "脚本复制": return "空稿，写稿：flow.py script 稿子.json --number " + no if not flat(r.get("英语脚本")).strip() else f"缺镜头，换画面提示或补拍，好了 flow.py shots {no} --ok" if miss else f"稿写好了，拿来做：flow.py take {no}"
-    if s == "待配音": return f"查镜头：flow.py shots {no} --ok 或 --missing" if not shots_ok(r) else f"稿子写着要重新配音：flow.py voice {no} --audio 文件 --by 声音名 --replace" if files(r) and REDO in flat(r.get("画面提示")) + flat(r.get("备注")) else f"已有配音，听一遍：对得上用 flow.py voice {no} --keep，对不上重配" if files(r) else f"配音：flow.py voice {no} --audio 文件 --by 声音名"
-    if s == "待剪辑": return "缺镜头，补上后 flow.py shots " + no + " --ok" if miss or flat(r.get("素材状态")) == MISS else f"查镜头：flow.py shots {no} --ok" if not shots_ok(r) else f"剪辑，剪好 daily.py register 成片.mp4 --number {no}"
+    if s == "待配音": return f"查镜头：flow.py shots {no} --ok 或 --missing" if not shots_ok(r) else f"台词改过，要重新配音：flow.py voice {no} --audio 文件 --by 声音名 --replace" if files(r) and redo(r) else f"已有配音，听一遍：对得上用 flow.py voice {no} --keep，对不上重配" if files(r) else f"配音：flow.py voice {no} --audio 文件 --by 声音名"
+    if s == "待剪辑": return "缺镜头，补上后 flow.py shots " + no + " --ok" if miss or flat(r.get("素材状态")) == MISS else f"查镜头：flow.py shots {no} --ok" if not shots_ok(r) else f"剪辑，剪好 daily.py register 成片.mp4 --product {P.product_kind(r, P.cfg())[0] or '产品代号'} --number {no}"
     if s in ("待排期", "已排期", "已发布"): return {"待排期": "排期：crew-publish", "已排期": "到点核对：crew-publish verify", "已发布": "做完了"}[s]
     return "不在这套流程里，不动"
 def cmd_list(a):
