@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clipmind"
-version = "0.3.2"
+version = "0.4.0"
 description = "Turn hours of raw footage into sorted, tagged, ready-to-use shots - for editors and AI agents (CLI + Skills + MCP)."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -21,4 +21,4 @@ clipmind = "clipmind:main"
 
 [tool.setuptools]
 package-dir = {"" = "skills/clipmind/scripts"}
-py-modules = ["clipmind"]
+py-modules = ["clipmind", "clipmind_board"]

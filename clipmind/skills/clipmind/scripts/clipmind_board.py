@@ -1,4 +1,239 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ClipMind · 本地素材库</title>
+"""ClipMind 看板：在浏览器里看镜头库、筛选、按脚本找镜头、挑选。
+
+只读，只在本机打开（127.0.0.1 + 一次性地址），不上传。由 `clipmind.py board` 调用。
+"""
+import json
+import math
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from functools import lru_cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+IDLE_HOURS = 8  # nobody touched the page for this long: the background server stops by itself
+MAX_PREVIEW = 15  # seconds
+EMPTY = "还没有镜头。先把素材视频放进素材库文件夹，再让 AI 助手拆镜头、打标签，然后重新打开看板。"
+VIDEO_EXT = (".mov", ".mp4", ".m4v", ".webm", ".mkv")
+cutting = threading.BoundedSemaphore(2)
+reading = threading.BoundedSemaphore(6)
+
+
+class Catalog:
+    """What the page shows (`body`) and the only files it may read, picked by shot number, never by path."""
+
+    def __init__(self, lib, extra_roots=(), old_usage=False):
+        self.lib, self.shots, self.hidden = Path(lib).resolve(), [], 0
+        self.roots = [self.lib] + [(self.lib.parent / x).resolve() for x in extra_roots]
+        self.still = lru_cache(maxsize=300)(self._still)
+        self.cut = lru_cache(maxsize=36)(self._cut)
+        note, rows = self._read()
+        self.body = json.dumps({"note": note} if note else {"rows": rows, "old_usage": bool(old_usage)},
+                               ensure_ascii=False).encode()
+
+    def _read(self):
+        if not self.lib.is_dir():
+            return f"打不开素材库文件夹：{self.lib}。先确认素材盘已经连上、文件夹位置没写错，然后重新打开看板。", []
+        data = next((d for d in (self.lib / ".clipmind", self.lib / ".reelcrew") if (d / "index.json").exists()), None)
+        if not data:
+            return f"{EMPTY}（当前文件夹：{self.lib}）", []
+        try:
+            shots = json.loads((data / "index.json").read_text(encoding="utf-8"))["shots"]
+            if not isinstance(shots, dict):
+                raise ValueError("shots")
+        except (OSError, ValueError, KeyError, TypeError):
+            return ("素材库的记录读不了，可能是素材盘断开了，或者记录文件坏了。"
+                    "先重新连上素材盘再打开看板，还不行就把这句话发给 AI 助手。"), []
+        if not shots:
+            return f"{EMPTY}（当前文件夹：{self.lib}）", []
+        used = self._used(data)
+        rows = []
+        for sid, s in shots.items():
+            if self._inside(s.get("source")):
+                rows.append(self._row(sid, s, used.get(sid, 0)))
+                self.shots.append(s)
+            else:
+                self.hidden += 1
+        if not rows:
+            return ("素材库里有镜头记录，但原片都不在素材库文件夹里，所以没有显示。"
+                    "把这句话发给 AI 助手，让它检查素材库位置。"), []
+        return None, rows
+
+    def _used(self, data):
+        try:
+            uses = json.loads((data / "ledger.json").read_text(encoding="utf-8"))["uses"]
+            pairs = {(u.get("plan") or u.get("video"), u["shot"]) for u in uses}  # one video in two sizes counts once
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}
+        c = {}
+        for _, sid in pairs:
+            c[sid] = c.get(sid, 0) + 1
+        return c
+
+    def _row(self, sid, s, used):
+        t = s.get("tags") or {}
+
+        def val(k):
+            v = t.get(k) or ""
+            return " · ".join(map(str, v)) if isinstance(v, list) else str(v)
+
+        # ClipMind's own preview is one sheet (3 frames, or 6 for a longer shot); an import may bring separate stills
+        length, keys, sheet = s["end"] - s["start"], s.get("keyframes") or [], str(s.get("sheet") or "")
+        own_sheet = re.match(r"\.(clipmind|reelcrew)/sheets/", sheet)
+        usage, score = t.get("script_usage") or [], t.get("hook_score")
+        return {
+            "id": sid, "product": val("product") or "未识别", "title": val("shot_title") or "未命名镜头",
+            "desc": val("description"), "scene": val("scene"), "type": val("shot_type"),
+            "risk": val("risk_status") or ("待核" if t else "待打标"), "sec": round(length, 2), "action": val("action"),
+            "points": val("selling_points"), "usage": [str(x) for x in (usage if isinstance(usage, list) else [usage])],
+            "hook": score if isinstance(score, (int, float)) else 0, "notes": val("notes"),
+            "more": " · ".join(filter(None, map(val, ("objects", "visible_objects", "location", "people", "camera", "camera_angle")))),
+            "source": str(s["source"]), "file": os.path.normpath(self.lib / s["source"]),
+            "start": round(s["start"], 3), "end": round(s["end"], 3),
+            "date": str(s.get("recorded_at") or s.get("created") or "")[:10], "used": used,
+            "frames": (3 if length <= 4 else 6) if own_sheet else -max(1, min(len(keys), 9)),
+        }
+
+    def _inside(self, rel):
+        if not rel or Path(rel).is_absolute():
+            return False
+        p = Path(os.path.normpath(self.lib / rel))
+        return any(r in p.parents for r in self.roots)
+
+    def _file(self, rel, ext):
+        if not self._inside(rel):
+            return None
+        p = (self.lib / rel).resolve()  # a link that leads outside the library is not followed
+        return p if p.suffix.lower() in ext and p.is_file() and any(r in p.parents for r in self.roots) else None
+
+    def _still(self, num, part):
+        s = self.shots[num]
+        keys = s.get("keyframes") or []
+        with reading:
+            p = self._file(keys[part] if part < len(keys) else s.get("sheet") if part == 0 else None, (".jpg", ".jpeg"))
+            if p and 0 < p.stat().st_size < 2_500_000:
+                return p.read_bytes()
+        raise ValueError("no still")
+
+    def _cut(self, num, kind):
+        s = self.shots[num]
+        src = self._file(s["source"], VIDEO_EXT)
+        start, length = float(s["start"]), min(float(s["end"]) - float(s["start"]), MAX_PREVIEW)
+        if not src or not (math.isfinite(start) and start >= 0 and 0 < length <= MAX_PREVIEW):
+            raise ValueError("no source")
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-ss", str(start), "-i", str(src),
+               "-t", str(length), "-an", "-threads", "2"]
+        if kind == "jpg":
+            cmd += ["-frames:v", "1", "-vf", "scale=360:-2", "-f", "image2pipe", "-vcodec", "mjpeg"]
+        else:
+            cmd += ["-vf", "scale=540:960:force_original_aspect_ratio=decrease:force_divisible_by=2", "-vcodec", "libx264",
+                    "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov",
+                    "-fs", "6000000", "-f", "mp4"]
+        with cutting:
+            return subprocess.run(cmd + ["pipe:1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=35, check=True).stdout
+
+    def media(self, name):
+        """`3-0.jpg` = first preview picture of shot 3, `3.jpg` = a frame cut now, `3.mp4` = a preview cut now."""
+        m = re.fullmatch(r"(\d{1,9})(?:-(\d))?\.(jpg|mp4)", name)
+        if not m or int(m.group(1)) >= len(self.shots) or (m.group(2) and m.group(3) != "jpg"):
+            raise ValueError(name)
+        data = self.still(int(m.group(1)), int(m.group(2))) if m.group(2) else self.cut(int(m.group(1)), m.group(3))
+        if not data:
+            raise ValueError(name)
+        return data, "image/jpeg" if m.group(3) == "jpg" else "video/mp4"
+
+
+def make_server(catalog):
+    """Returns (server, url). The address holds a random part, so other pages and other users can't guess it."""
+    prefix = "/" + secrets.token_urlsafe(24) + "/"
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if (self.headers.get("Host") != self.server.address or not self.path.startswith(prefix)
+                    or self.headers.get("Sec-Fetch-Site") == "cross-site"):
+                return self.send_error(403)
+            self.server.last = time.monotonic()
+            item = urlsplit(self.path).path[len(prefix):]
+            try:
+                if item == "":
+                    raw, kind = PAGE.encode(), "text/html; charset=utf-8"
+                elif item == "index":
+                    raw, kind = catalog.body, "application/json"
+                else:
+                    raw, kind = catalog.media(item)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return self.send_error(404)
+            self.send_response(200)
+            for k, v in (("Content-Type", kind), ("Content-Length", str(len(raw))), ("Cache-Control", "no-store"),
+                         ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"),
+                         ("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                                                     "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")):
+                self.send_header(k, v)
+            self.end_headers()
+            try:
+                self.wfile.write(raw)
+            except OSError:
+                pass
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    httpd.daemon_threads = True
+    httpd.address = f"127.0.0.1:{httpd.server_port}"
+    httpd.last = time.monotonic()
+    return httpd, f"http://{httpd.address}{prefix}"
+
+
+def serve(httpd, idle_hours=IDLE_HOURS):
+    def watch():
+        while time.monotonic() - httpd.last < idle_hours * 3600:
+            time.sleep(30)
+        httpd.shutdown()
+
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+
+
+def start_background(lib, extra_roots=()):
+    """Run the board in its own process so the command (and the AI that ran it) can return. Returns {url, pid, ...}."""
+    kw = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+    p = subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), str(lib), *extra_roots],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
+    line = p.stdout.readline()
+    p.stdout.close()
+    try:
+        return {**json.loads(line), "pid": p.pid}
+    except ValueError:
+        p.kill()
+        raise RuntimeError("看板没能启动") from None
+
+
+def describe(catalog, url):
+    note = json.loads(catalog.body).get("note") if not catalog.shots else None
+    return {"url": url, "shots": len(catalog.shots), "hidden": catalog.hidden, "note": note}
+
+
+def main(argv):
+    import clipmind  # noqa: F401  puts the FFmpeg that `clipmind.py setup` downloaded on PATH
+    catalog = Catalog(argv[0], argv[1:])
+    httpd, url = make_server(catalog)
+    print(json.dumps(describe(catalog, url)), flush=True)
+    sys.stdout = open(os.devnull, "w")
+    serve(httpd)
+
+
+PAGE = r'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ClipMind · 本地素材库</title>
 <style>
 :root{--ink:#1f2322;--dim:#69716d;--line:#e3e4de;--bg:#f5f5f1;--card:#fff;--hot:#e8743b;--soft:#fdeee4;--ok:#1f7a55;--warn:#a96a00;--bad:#b83a32;--box:9/16}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -116,3 +351,7 @@ new IntersectionObserver(e=>{if(e[0].isIntersecting)more()},{rootMargin:'600px'}
 function stop(t){$('list').replaceChildren(el('p',t,'empty'));$('list').firstChild.id='empty';$('count').textContent='';$('side').replaceChildren();for(let x of document.querySelectorAll('nav button,#q,#sort'))x.disabled=true}
 fetch('index').then(r=>r.json()).then(d=>{if(d.note)return stop(d.note);data=d.rows;old=d.old_usage;for(let r of data)r.key=[r.id,r.product,r.title,r.desc,r.scene,r.type,r.risk,r.action,r.points,r.usage.map(u=>USE[u]||u).join(' '),r.more,r.notes].join(' ').toLowerCase();draw()}).catch(()=>stop('素材库没读出来。确认素材盘连着，关掉这个网页，重新打开看板。'))
 </script></html>
+'''
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

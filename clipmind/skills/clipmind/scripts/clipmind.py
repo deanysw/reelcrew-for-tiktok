@@ -14,7 +14,7 @@ import urllib.request, zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-VERSION = "0.3.2"
+VERSION = "0.4.0"
 SCHEMA = "clipmind/v1"
 DATA = ".clipmind"
 LEGACY_DATA = (".reelcrew",)          # older libraries keep working in place
@@ -1304,6 +1304,35 @@ def cmd_mcp(a):
 
 # ---------- CLI ----------
 
+def cmd_board(a):
+    """Read-only web page of the library on this computer. Runs in the background unless --foreground."""
+    import webbrowser
+    import clipmind_board as board
+    root = library_root(a.library)
+    extra = config_of(root).get("board_extra_roots") or []
+    if a.foreground:
+        catalog = board.Catalog(root, extra)
+        httpd, url = board.make_server(catalog)
+        info = board.describe(catalog, url)
+    else:
+        try:
+            info = board.start_background(root, extra)
+        except (OSError, RuntimeError) as e:
+            raise Stop(f"看板没能打开：{e}", fix="换成占着终端运行：clipmind.py board --foreground") from None
+        url = info["url"]
+    opened = False if a.no_open else webbrowser.open(url)
+    res = {"ok": True, "library": str(root), "opened": bool(opened), **info,
+           "say": info["note"] or ("看板打开了" if opened else "把这个网址粘贴到这台电脑的浏览器里") + f"，里面有 {info['shots']} 个镜头。选好后点「复制给 AI 助手」，粘贴到对话里。",
+           "note_to_ai": "只能在这台电脑上打开。素材有更新要重新运行 board。没人用 8 小时后自动关闭"}
+    if info["hidden"]:
+        res["hidden_why"] = "这些镜头的原片在素材库文件夹外面，没有显示。要显示，在 .clipmind/config.json 的 board_extra_roots 写上那个文件夹（相对素材库的上一级）"
+    if not a.foreground:
+        return res
+    print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
+    board.serve(httpd, idle_hours=24 * 365)
+    return None
+
+
 def _library_first(argv):
     """Allow --library anywhere on the command line (argparse wants it before the subcommand)."""
     argv = list(argv)
@@ -1354,6 +1383,9 @@ def parser():
     s = sub.add_parser("clip", help="切出一个镜头"); s.add_argument("id"); s.add_argument("--out", required=True)
     s = sub.add_parser("pack", help="打包镜头或原片成 ZIP"); s.add_argument("ids", nargs="*")
     s.add_argument("--from-match"); s.add_argument("--out", required=True); s.add_argument("--originals", action="store_true")
+    s = sub.add_parser("board", help="打开看板：在浏览器里看镜头、筛选、按脚本挑")
+    s.add_argument("--no-open", action="store_true", help="只给网址，不自动打开浏览器")
+    s.add_argument("--foreground", action="store_true", help="占着这个终端运行，按 Control+C 关闭")
     sub.add_parser("mcp", help="以 MCP 服务运行（stdio）")
     return p
 
