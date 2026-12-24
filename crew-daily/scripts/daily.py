@@ -103,12 +103,13 @@ def prepare(a, rows, now=None):
         if len(hit) != 1: raise Stop(f"总表里编号 {a.number} 的主记录有 {len(hit)} 行，应该正好 1 行")
         row = hit[0]; step = flat(row.get("当前步骤"))
         if step not in STEPS_OK: raise Stop(f"{a.number} 现在是「{step}」，只有「{'」「'.join(P.shown('当前步骤', s) for s in STEPS_OK)}」的行能交成片")
-        if flat(row.get("异常原因")).strip(): raise Stop(f"{a.number} 的「异常原因」有内容：{flat(row.get('异常原因'))[:80]}。先处理掉")
+        if flat(row.get("异常原因")).strip() and not (c.get("flow") and re.fullmatch(TRIAL + "：.* 在做", flat(row.get("异常原因")).strip())): raise Stop(f"{a.number} 的「异常原因」有内容：{flat(row.get('异常原因'))[:80]}。先处理掉")
         if P.final_of(row, a.number): raise Stop(f"{a.number} 已经登记过另一版成片，不能直接盖掉")
         if P.product_kind(row, c)[0] != a.product: raise Stop(f"{a.number} 在{P.T()}里的产品是「{flat(row.get('产品')) or flat(row.get('脚本产品'))}」，和 --product {a.product} 对不上")
         have = flat(row.get("英语脚本")).strip()
         if have and words(have) != words(script): raise Stop(f"{a.number} {P.T()}里的英语脚本和成片念的不一样。标题会按表里的写，先把两边改一致")
         no = a.number
+    elif c.get("flow"): raise Stop("这张记录表要从稿子开始填。先用 flow.py script 建好这一行，配音也交了，再带上 --number 登记")
     else: no = next_number(rows, day)
     for r in rows:
         if P.is_master(r) and r is not row and words(flat(r.get("英语脚本"))) == words(script):
@@ -172,6 +173,7 @@ def cmd_register(a):
 def cmd_release(a):
     hit = [r for r in find_masters(rows_all(), a.number) if flat(r.get("异常原因")).startswith(TRIAL)]
     if len(hit) != 1: raise Stop(f"没找到带「{TRIAL}」标记的 {a.number}")
+    if flat(hit[0].get("当前步骤")) != "待排期": raise Stop(f"{a.number} 还没剪好登记，现在是「{P.shown('当前步骤', flat(hit[0].get('当前步骤')))}」。登记以后再 release")
     w = P.legacy_block(P.cfg(), P.now_bj())
     if w: raise Stop(w)
     P.put_check(hit[0]["record_id"], {"异常原因": None}); print(f"✓ {a.number} 可以排期了。接着用 crew-publish 排 --only {a.number} 并提交，要赶在旧的自动流程下次排期之前做完，不然它会把这条排走。")
@@ -243,12 +245,13 @@ def free_slots(rows, c, now, days):
 def cmd_today(a):
     c = P.cfg(); now = P.now_bj(); rows = rows_all(); due = P.due_rows(rows, c, now, 14); todo, odd = ad_todo(rows, 14)
     items, skip = P.build_plan(rows, c, file_check=False, limit=999); free, bad = free_slots(rows, c, now, 3)
-    trial = [num(r.get("脚本编号")) for r in rows if P.is_master(r) and flat(r.get("异常原因")).startswith(TRIAL)]
+    trial = [num(r.get("脚本编号")) for r in rows if P.is_master(r) and flat(r.get("异常原因")).startswith(TRIAL) and flat(r.get("当前步骤")) == "待排期"]
     groups = {k: g for g, ks in {group_of(sc["products"], c): sc["products"] for sc in c["seats"].values()}.items() for k in ks}
     ready = {g: sum(groups.get(x["product"]) == g for x in items) for g in dict.fromkeys(groups.values())}
     print(f"北京时间 {now:%m-%d %H:%M}\n\n1. 到点还没核对：{len(due)} 条" + ("  → 用 crew-publish 核对昨天的发布" if due else ""))
     if not P.cfg().get("ads"): print("2. 加广告：没配置，跳过")
     else: print(f"2. 已公开、还没加广告：{sum(map(len, todo.values()))} 条" + ("  → ads" if todo else "") + (f"（另有 {len(odd)} 条要人看，见 ads）" if odd else ""))
+    if c.get("flow"): print("   成片以前的稿（待写、待配音、待剪辑）：运行 flow.py list 看")
     print(f"3. 剪好、可以排期：{'，'.join(f'{g} {n} 条' for g, n in ready.items())}" + ("  → 用 crew-publish 排今天的发布" if items else ""))
     print(f"4. 接下来 3 天的空位：{'，'.join(f'{g} {free.get(g, 0)} 个' for g in ready)}")
     need = {g: max(0, free.get(g, 0) - ready[g]) for g in ready}

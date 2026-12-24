@@ -13,6 +13,15 @@ description: TikTok 视频每日工作总入口。看今天该做什么，把 Re
 1. 第一次用：先跑 crew-publish 的 `publish.py doctor`，缺什么补什么。只看任务不需要 TakeFlow 和写权限。连接账号照 docs/connect.md，飞书细节见 [references/feishu.md](references/feishu.md)。
 2. 每天先跑 `today`（只读），用大白话告诉用户今天有几件事、先做哪件。顺序固定：核对昨天的发布 → 加广告 → 剪片登记 → 排今天的发布。
 
+## 成片以前（公司表格从写稿开始记的才有）
+`profile/config.json` 里有 `flow`，说明写稿、查镜头、配音也要记进表里。先读 `profile/` 里讲表格怎么填的说明，再用 `scripts/flow.py`。**这几步只用它写，不要自己填列、改步骤。** 没有 `flow` 就跳过这一节。
+- `list` 看每一步有哪些稿、下一步做什么；`show 编号` 看一条。都是只读。
+- 顺序固定：`take 编号`（拿现成的稿）或 `script 稿子.json`（写新稿）→ 找镜头 → `shots 编号 --ok` 或 `--missing "缺的镜头"` → `voice 编号 --audio 配音 --by 声音名` → `pull 编号 --out 文件夹` → 剪辑 → `daily.py register 成片 --product 代号 --number 编号`。
+- 缺镜头：先换画面提示（`script --number 编号`，台词一字不动），再不行才改台词（加 `--rewrite 原因`，要重配音），最后才补拍。
+- 已经有配音的行，先 `pull` 下来听，和台词一致用 `voice --keep`，不一致才重配。
+- 每条命令先预览，用户说可以再加 `--write`。它说「停」就是这一行现在不能这样改，照它给的原因处理，不要换个办法硬写。
+- 稿子文件是 JSON：`product`（代号）、`英语脚本`、`中文对照`、`画面提示`、`内容主题`、`切入点`、`用户痛点`、`转化逻辑` 必填；`标题`、`改写角度`、`参考视频`、`原稿转写`、`备注` 有就写。
+
 ## 剪片
 照着爆款写，先走 `crew-research`。剪片用 ReelCrew，素材库位置见 `profile/config.json`。写稿前读 `profile/products.md`：事实、必拍画面、不能说的，都以它为准。
 - 素材很多的共享库，不要跑 `act.py next` 和 `doctor`。直接点名：写稿 → 用户选一版 → find / match 镜头预检 → 缺镜头改稿或补拍后复检 → 配音 → 按配音复查分镜 → 试片 → 用户看过说可以 → 正式版。

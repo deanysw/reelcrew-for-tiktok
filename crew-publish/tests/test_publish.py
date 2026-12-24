@@ -22,6 +22,13 @@ elif a[1] == "+record-upsert":
     if "--record-id" in a: r = next(r for r in rows if r["record_id"] == o("--record-id")); r.update(v)
     else: r = {"record_id": "recNEW%d" % len(rows), **v}; rows.append(r)
     json.dump(rows, open(db, "w"), ensure_ascii=False); print(json.dumps({"ok": True, "data": {"record": {"record_id_list": [r["record_id"]]}}}))
+elif a[1] == "+record-upload-attachment":
+    r = next(r for r in rows if r["record_id"] == o("--record-id")); x = r.setdefault(o("--field-id"), []) or []; t = "tok%d" % (len(os.listdir(db + ".files")) + 1); d = open(o("--file"), "rb").read()
+    open(db + ".files/" + t, "wb").write(d + (b"broken" if os.environ.get("FAKE_BROKEN") else b"")); x.append({"file_token": t, "name": os.path.basename(o("--file"))}); r[o("--field-id")] = x; json.dump(rows, open(db, "w"), ensure_ascii=False); print("{}")
+elif a[1] == "+record-download-attachment":
+    open(o("--output"), "wb").write(open(db + ".files/" + o("--file-token"), "rb").read()); print("{}")
+elif a[1] == "+record-remove-attachment":
+    r = next(r for r in rows if r["record_id"] == o("--record-id")); r[o("--field-id")] = [x for x in r[o("--field-id")] if x["file_token"] != o("--file-token")]; json.dump(rows, open(db, "w"), ensure_ascii=False); print("{}")
 elif a[1] == "+field-list":
     x = json.load(open(db + ".fields")); n = int(o("--offset")); print(json.dumps({"ok": True, "data": {"fields": x[n:n + 100], "total": len(x)}}))
 elif a[1] == "+field-create":

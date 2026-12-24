@@ -60,6 +60,7 @@ def check():
         item('资料夹',not demo,'、'.join(demo)+'还是示例' if demo else '账号和产品都填了','把你的账号和产品一项一项告诉 AI，让它填进 profile/config.json')
         loc=ask(pub,'doctor','--only','素材盘');item('素材存放位置',loc[0],loc[1].split('\n')[0].replace('素材盘：',''),'告诉 AI 素材放在哪个文件夹，运行 python3 start.py choose files=文件夹位置；没有就用 files=default，在用户文件夹里新建一个')
         ok,text=table();item('记录表（'+P.T()+'）',ok,text.replace('\n以上只是检查，什么都没改。','\n'),'没处理好之前，写稿和剪辑照常能用');got['记录表']=got.pop('记录表（'+P.T()+'）')
+        if ok and c.get('flow'):item('成片以前的几步怎么填',*ask(str(root/'crew-daily/scripts/flow.py'),'check'),'不要自己改表，先核对资料夹里的 config.json')
         if u['voice']=='elevenlabs':v=t.state('elevenlabs')
         elif u['voice']=='kokoro':v=(t.kokoro_ok(),'Kokoro 装好了，免费' if t.kokoro_ok() else 'Kokoro 还没装')
         else:v=(True,'自己录，或用别的软件配好放进来')
