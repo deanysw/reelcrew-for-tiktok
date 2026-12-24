@@ -83,6 +83,9 @@ class Base(unittest.TestCase):
     def run_(self, *a): return P.main([str(x) for x in a])
 
 class Rules(Base):
+    def test_error_words(self):
+        r = lambda t: type("R", (), {"stderr": t, "stdout": ""})(); tok = P.cfg()["feishu"]["base_token"]
+        self.assertIn("连不上飞书", P.said(r(json.dumps({"error": {"type": "network", "message": "API call failed: " + tok}})))); self.assertEqual(P.said(r(json.dumps({"error": {"code": 91403, "message": "Forbidden " + tok}}))), "91403 Forbidden …"); self.assertEqual(P.said(r("boom " + tok)), "boom …")
     def test_time_dst(self):
         self.assertEqual(P.la_to_bj(dt.date(2026, 12, 25), "08:00").strftime("%d %H:%M"), "26 00:00")
         self.assertEqual(P.la_to_bj(dt.date(2027, 7, 1), "08:00").strftime("%H:%M"), "23:00")

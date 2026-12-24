@@ -200,11 +200,11 @@ def seconds(f):
     except ValueError: raise Stop(f"这个音频打不开：{f}") from None
 def attach(rid, f):
     r = P.lark("+record-upload-attachment", "--record-id", rid, "--field-id", P.col("配音文件"), "--file", "./" + f.name, cwd=str(f.parent))
-    if r.returncode: raise Stop("配音没有传上去：" + (r.stderr or r.stdout or "").strip()[:300])
+    if r.returncode: raise Stop("配音没有传上去：" + P.said(r))
 def token(x): return x.get("file_token") or x.get("token") or ""
 def fetch(rid, x, out):
     r = P.lark("+record-download-attachment", "--record-id", rid, "--file-token", token(x), "--output", "./" + out.name, "--overwrite", cwd=str(out.parent))
-    if r.returncode or not out.is_file(): raise Stop("配音下载不下来：" + (r.stderr or r.stdout or "").strip()[:300])
+    if r.returncode or not out.is_file(): raise Stop("配音下载不下来：" + P.said(r))
     return out
 def cmd_voice(a):
     r = find(a.number); no = a.number; movable(r, no, "待配音"); seen(r); old = files(r); lo, hi = conf().get("voice_seconds", [15, 60]); feishu = P.table_kind() == "feishu"
@@ -241,7 +241,7 @@ def cmd_voice(a):
             if D.sha_of(fetch(r["record_id"], new[0], Path(t) / ("back" + f.suffix.lower()))) != want: raise Stop("传上去的配音下载回来对不上。步骤没有改，到飞书看一眼")
             for x in old:
                 q = P.lark("+record-remove-attachment", "--record-id", r["record_id"], "--field-id", P.col("配音文件"), "--file-token", token(x), "--yes")
-                if q.returncode: raise Stop("新配音传好了，旧的没删掉。步骤没有改，请在飞书里手动删掉旧的那个，再用 --keep：" + (q.stderr or q.stdout or "").strip()[:200])
+                if q.returncode: raise Stop("新配音传好了，旧的没删掉。步骤没有改，请在飞书里手动删掉旧的那个，再用 --keep：" + P.said(q))
             if len(files(P.get(r["record_id"], "配音文件"))) != 1: raise Stop("配音列里应该只剩 1 个文件，现在不是。步骤没有改，到飞书看一眼")
     elif a.audio: p["配音文件"] = str(f.resolve())
     save(r["record_id"], p, no); print(f"\n✓ 配音交好了，现在是「{P.shown('当前步骤', '待剪辑')}」。下一步：剪辑，剪好 daily.py register 成片.mp4 --product {product(r)} --number {no}")

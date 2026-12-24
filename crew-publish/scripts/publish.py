@@ -178,14 +178,19 @@ def lark(*a, cwd=None, timeout=300):
     r = subprocess.run([lark_bin(),"--profile",lark_profile(),"base", *a, "--as", "user", "--base-token", c["base_token"], "--table-id", c["table_id"]],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=cwd)
     return r
+def said(r):
+    """把飞书的报错说成人话。连不上网单独说；表格编号遮掉。"""
+    t = (r.stderr or r.stdout or "").strip()
+    try: e = json.loads(t).get("error"); e = e if isinstance(e, dict) else {}
+    except (ValueError, AttributeError): e = {}
+    if e.get("type") == "network" or "API call failed: " in t: return "这台电脑连不上飞书（open.feishu.cn）。先看网络或代理，浏览器能打开飞书以后再跑一次"
+    return " ".join(str(e[k]) for k in ("code", "message") if e.get(k)).replace(cfg()["feishu"]["base_token"], "…")[:200] or t.replace(cfg()["feishu"]["base_token"], "…")[:200]
 def lark_json(*a):
     r = lark(*a, "--format", "json")
     try: j = json.loads(r.stdout or r.stderr or "{}")
     except ValueError: j = {}
     if r.returncode or not isinstance(j,dict) or j.get("ok") is not True or not isinstance(j.get("data"),dict):
-        e = j.get("error") if isinstance(j, dict) else None; e = e if isinstance(e, dict) else {}
-        said = " ".join(str(e[k]) for k in ("code", "message") if e.get(k)).replace(cfg()["feishu"]["base_token"], "…")[:160]
-        raise Stop("飞书请求未确认，请核对权限与回执。写入结果不明时先查原行，不重试。" + (f"飞书说：{said}" if said else ""))
+        raise Stop("飞书请求未确认，请核对权限与回执。写入结果不明时先查原行，不重试。" + (f"原因：{said(r)}" if said(r) else ""))
     return j["data"]
 class Moved(Exception): pass
 def read_pages(fields):
@@ -198,7 +203,7 @@ def read_pages(fields):
             name = f"p{len(out)}.ndjson"; a = ["+record-list", "--offset", str(len(out)), "--limit", "2000", "--output", name, "--overwrite"]
             for f in fields: a += ["--field-id", col(f)]
             r = lark(*a, cwd=d, timeout=900); p = Path(d) / name
-            if r.returncode or not p.exists(): raise Stop("读飞书表失败：" + (r.stderr or r.stdout or "").strip()[:300])
+            if r.returncode or not p.exists(): raise Stop("读飞书表失败：" + said(r))
             try: got = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
             except ValueError: raise Stop("飞书返回的内容不完整，再运行一次") from None
             for x in got:
