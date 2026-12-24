@@ -183,7 +183,9 @@ def lark_json(*a):
     try: j = json.loads(r.stdout or r.stderr or "{}")
     except ValueError: j = {}
     if r.returncode or not isinstance(j,dict) or j.get("ok") is not True or not isinstance(j.get("data"),dict):
-        raise Stop("飞书请求未确认，请核对权限与回执。写入结果不明时先查原行，不重试。")
+        e = j.get("error") if isinstance(j, dict) else None; e = e if isinstance(e, dict) else {}
+        said = " ".join(str(e[k]) for k in ("code", "message") if e.get(k)).replace(cfg()["feishu"]["base_token"], "…")[:160]
+        raise Stop("飞书请求未确认，请核对权限与回执。写入结果不明时先查原行，不重试。" + (f"飞书说：{said}" if said else ""))
     return j["data"]
 class Moved(Exception): pass
 def read_pages(fields):

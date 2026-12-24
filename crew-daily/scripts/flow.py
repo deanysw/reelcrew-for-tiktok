@@ -23,8 +23,8 @@ MORE = ["标题", "改写角度", "参考视频", "原稿转写", "备注"]     
 KINDS = {**{k: "text" for k in TEXT + MORE + ["脚本编号", "英语脚本", "脚本审核记录", "镜头检查", "配音说明", "异常原因"]},
          "主记录": "checkbox", "当前步骤": "select", "脚本产品": "select", "素材状态": "select", "配音文件": "attachment"}
 STEPS = ["脚本复制", "待配音", "待剪辑"]
-READ = ["脚本编号", "主记录", "当前步骤", "脚本产品", "产品", "商品链接", "英语脚本", "异常原因", "镜头检查", "素材状态", "配音文件", "配音说明", "成片文件", "内容主题", "标题", "备注"]
-OK, MISS = "素材齐全", "缺镜头"
+READ = ["脚本编号", "主记录", "当前步骤", "脚本产品", "产品", "商品链接", "英语脚本", "异常原因", "镜头检查", "素材状态", "配音文件", "配音说明", "成片文件", "画面提示", "内容主题", "标题", "备注"]
+OK, MISS, REDO = "素材齐全", "缺镜头", "重新配音"
 
 def conf():
     f = P.cfg().get("flow")
@@ -75,7 +75,15 @@ def save(rid, payload, no):
     """写之前再读一次步骤，防止和别人撞；写完逐列核对。"""
     b = P.get(rid, "当前步骤", "异常原因", "英语脚本") if rid else None
     if b and save.seen and (step(b), flat(b.get("异常原因")), flat(b.get("英语脚本"))) != save.seen: raise Stop(f"{no} 刚刚被别人改过，没有写。重新看一遍再决定")
-    rid = P.put(rid, payload)
+    try: rid = P.put(rid, payload)
+    except (Stop, subprocess.TimeoutExpired) as e:   # 没收到回执不等于没写进去：读一遍再下结论，绝不直接重写
+        time.sleep(3)
+        if not rid:
+            hit = [r for r in D.find_masters(P.load_rows(["脚本编号", "主记录", "英语脚本"]), no) if flat(r.get("英语脚本")) == payload["英语脚本"]]
+            if len(hit) != 1: raise Stop(f"{e} 刚查了表：找到 {len(hit)} 行 {no}。{'没有写进去，可以再跑一次' if not hit else '到表里看一眼，不要重跑'}") from None
+            rid = hit[0]["record_id"]
+        elif any(flat(v).strip() != flat(payload[k]).strip() for k, v in P.get(rid, *payload).items() if k in payload): raise Stop(f"{e} 刚查了 {no}：没有写进去，或只写了一部分。先运行 show {no} 看一眼，再决定要不要重跑") from None
+        print("飞书没给回执，已经重新读了一遍：写进去了。")
     want = {k: v for k, v in payload.items() if v is not None}; gone = [k for k, v in payload.items() if v is None]
     D.read_back(rid, want)
     if gone and any(flat(v).strip() for k, v in P.get(rid, *gone).items() if k in gone): raise Stop(f"{no} 有列没清空：{'、'.join(gone)}。到{P.T()}看一眼")
@@ -204,6 +212,7 @@ def cmd_voice(a):
     clean(r, no)
     if not a.keep and not a.audio: raise Stop("写 --audio 配音文件，或 --keep 用已有的配音")
     if a.keep and len(old) != 1: raise Stop(f"{no} 有 {len(old)} 个配音文件，要正好 1 个才能直接用")
+    if a.keep and REDO in flat(r.get("画面提示")) + flat(r.get("备注")): raise Stop(f"{no} 的稿子里写着「{REDO}」，旧配音不能用。重配：--audio 新配音 --replace")
     if a.audio and old and not a.replace: raise Stop(f"{no} 已经有配音文件了：{'、'.join(str(x.get('name')) for x in old)}。听过、和现在的台词一致就用 --keep；要换新的加 --replace（旧文件先存一份到这台电脑）")
     note = flat(r.get("配音说明")).strip(); p = {"当前步骤": ["待剪辑"], "素材状态": ["可剪"], "异常原因": note_of()}
     if not p["异常原因"] and not flat(r.get("异常原因")).strip(): p.pop("异常原因")
@@ -239,12 +248,19 @@ def cmd_voice(a):
 
 
 # ---------- 看 ----------
+def stuck(r):
+    """步骤看着能做、其实还不能往下走的，说出原因；能走返回空。"""
+    no, en = num(r.get("脚本编号")), flat(r.get("英语脚本")).strip(); k = P.product_kind(r, P.cfg())[0]; b = banned(en, k) if en and k else []
+    if flat(r.get("成片文件")).strip() and step(r) != "脚本复制": return "表里已经有成片，不要再剪，先核对那一条"
+    if not en and step(r) != "脚本复制": return f"台词是空的，先补稿：flow.py script 稿子.json --number {no}"
+    return "先改稿，" + "；".join(b) if b else ""
 def after(r):
     no, s = num(r.get("脚本编号")), step(r); w = why_of(r); miss = MISS + "：" in flat(r.get("异常原因"))
     if w: return f"先别动，表里写着：{re.sub(chr(10), ' ', w)[:60]}"
+    if s in STEPS and stuck(r): return stuck(r)
     if s == "人工剪辑": return "由人剪，AI 不碰"
     if s == "脚本复制": return "空稿，写稿：flow.py script 稿子.json --number " + no if not flat(r.get("英语脚本")).strip() else f"缺镜头，换画面提示或补拍，好了 flow.py shots {no} --ok" if miss else f"稿写好了，拿来做：flow.py take {no}"
-    if s == "待配音": return f"查镜头：flow.py shots {no} --ok 或 --missing" if not shots_ok(r) else f"已有配音，听一遍：对得上用 flow.py voice {no} --keep，对不上重配" if files(r) else f"配音：flow.py voice {no} --audio 文件 --by 声音名"
+    if s == "待配音": return f"查镜头：flow.py shots {no} --ok 或 --missing" if not shots_ok(r) else f"稿子写着要重新配音：flow.py voice {no} --audio 文件 --by 声音名 --replace" if files(r) and REDO in flat(r.get("画面提示")) + flat(r.get("备注")) else f"已有配音，听一遍：对得上用 flow.py voice {no} --keep，对不上重配" if files(r) else f"配音：flow.py voice {no} --audio 文件 --by 声音名"
     if s == "待剪辑": return "缺镜头，补上后 flow.py shots " + no + " --ok" if miss or flat(r.get("素材状态")) == MISS else f"查镜头：flow.py shots {no} --ok" if not shots_ok(r) else f"剪辑，剪好 daily.py register 成片.mp4 --number {no}"
     if s in ("待排期", "已排期", "已发布"): return {"待排期": "排期：crew-publish", "已排期": "到点核对：crew-publish verify", "已发布": "做完了"}[s]
     return "不在这套流程里，不动"
@@ -253,8 +269,9 @@ def cmd_list(a):
     for s in STEPS + ["人工剪辑", "待排期"]:
         if a.step and s not in (a.step, ) and P.shown("当前步骤", s) != a.step: continue
         g = sorted((r for r in rows if step(r) == s), key=lambda r: num(r.get("脚本编号")), reverse=True); new = [r for r in g if num(r.get("脚本编号"))[:8] >= f"{limit:%Y%m%d}" and (not on or P.product_kind(r, P.cfg())[0] in on)]
-        ready = [r for r in new if not why_of(r)]
-        print(f"\n{P.shown('当前步骤', s)}：{len(g)} 条，其中能往下做 {0 if s == '人工剪辑' else len(ready)} 条" + (f"（{len(g) - len(new)} 条太旧或产品停了，不做；{len(new) - len(ready)} 条写着异常原因）" if len(g) != len(ready) else ""))
+        if s == "待排期": print(f"\n{P.shown('当前步骤', s)}：{len(g)} 条。哪些能排、为什么不能排，看 daily.py today"); continue
+        held = [r for r in new if why_of(r)]; wait = [r for r in new if not why_of(r) and s != "人工剪辑" and stuck(r)]; ready = [r for r in new if not why_of(r) and r not in wait]
+        print(f"\n{P.shown('当前步骤', s)}：{len(g)} 条，其中能往下做 {0 if s == '人工剪辑' else len(ready)} 条" + (f"（{len(g) - len(new)} 条太旧或产品停了，不做；{len(held)} 条写着异常原因；{len(wait)} 条要先改稿或核对）" if len(g) != len(ready) else ""))
         for r in ([] if s == "人工剪辑" else ready[:a.limit]): print(f"  {num(r.get('脚本编号'))}  {flat(r.get('脚本产品'))}  {(flat(r.get('内容主题')) or flat(r.get('标题')))[:36]}\n      → {after(r)}")
 def cmd_show(a):
     r = find(a.number, *TEXT, "改写角度", "参考视频"); print(f"{a.number}  {flat(r.get('脚本产品'))}  现在是「{P.shown('当前步骤', step(r))}」\n下一步：{after(r)}\n")

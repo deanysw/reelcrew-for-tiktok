@@ -86,6 +86,20 @@ class T(tp.Base):
     def test_old_stock_with_banned_words(self):
         no = self.new(); self.edit(no, 当前步骤=["脚本复制"], 英语脚本=EN + " Use my coupon."); rc, o = self.go("take", no, "--write"); self.assertEqual(rc, 2); self.assertIn("coupon", o)
         self.edit(no, 英语脚本=EN); rc, o = self.go("take", no, "--write"); self.assertEqual(rc, 0, o); self.assertEqual(self.row(no)["当前步骤"], ["待配音"])
+    def test_list_leaves_out_stuck(self):
+        no = self.new(); self.edit(no, 当前步骤=["脚本复制"], 英语脚本=EN + " Use my coupon."); o = self.go("list")[1]; self.assertIn("能往下做 0 条", o); self.assertIn("1 条要先改稿", o); self.assertIn("coupon", self.go("show", no)[1])
+        self.edit(no, 当前步骤=["待剪辑"], 英语脚本=None); self.assertIn("台词是空的", self.go("show", no)[1]); self.edit(no, 英语脚本=EN, **{P.col("成片文件"): "x.mp4"}); self.assertIn("已经有成片", self.go("show", no)[1])
+    def test_redo_voice(self):
+        no = self.new(); self.go("shots", no, "--ok", "--write"); self.edit(no, 英语配音F=[{"file_token": "t", "name": "old.mp3"}], 逐帧脚本="小改台词，要重新配音"); self.assertIn("--replace", self.go("show", no)[1]); self.assertEqual(self.go("voice", no, "--keep", "--write")[0], 2)
+    def test_no_receipt(self):
+        real = P.put
+        def lost(rid, p): real(rid, p); raise P.Stop("没有回执。")
+        def never(rid, p): raise P.Stop("没有回执。")
+        no = self.new(); s, F.time.sleep = F.time.sleep, lambda n: None
+        try:
+            P.put = never; rc, o = self.go("shots", no, "--ok", "--write"); self.assertEqual(rc, 2); self.assertIn("没有写进去", o)
+            P.put = lost; rc, o = self.go("shots", no, "--ok", "--write"); self.assertEqual(rc, 0, o); self.assertIn("写进去了", o)
+        finally: P.put, F.time.sleep = real, s
     def test_check_and_list(self):
         self.assertEqual(self.go("check")[0], 0); no = self.new(); rc, o = self.go("list"); self.assertEqual(rc, 0, o); self.assertIn(f"flow.py shots {no}", o); self.assertEqual(self.go("show", no)[0], 0)
         f = [x for x in self.fields() if x["name"] != "转化逻辑"]; self.fields(f); rc, o = self.go("check"); self.assertEqual(rc, 1); self.assertIn("转化逻辑", o); self.edit(no, 英语脚本=EN + " Ok."); before = self.db(); self.assertEqual(self.go("shots", no, "--ok", "--write")[0], 2); self.assertEqual(self.db(), before)
