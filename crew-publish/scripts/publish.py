@@ -773,7 +773,7 @@ def cmd_links(a):
     c = cfg(); rows = load_rows(); due = due_rows(rows, c, now_bj(), a.days); used = {v for r in rows for _, v in TT.findall(flat(r.get("发布连接")))}
     hit, left = match_links(due, urls, used); by = {d["rid"]: d for d in due}; n = 0
     print(f"收到 {len(urls)} 个链接，对上 {len(hit)} 行；还有 {len(due) - len(hit)} 行到点了没对上")
-    for rid, u in hit.items(): print(f"  @{by[rid]['handle']}  北京 {by[rid]['t']:%m-%d %H:%M}  {rid}  {u}\n      {by[rid]['cap'][:70]}")
+    for rid, u in hit.items(): print(f"  @{by[rid]['handle']}  北京 {by[rid]['t']:%Y-%m-%d %H:%M}  {rid}  {u}\n      {by[rid]['cap'][:70]}")
     seen = set(hit.values()) | {u for u, _ in left}; left += [(u, why_no_match(h, v, c, due)) for u, h, v in urls if u not in seen and v not in used]
     for u, h, v in urls:
         if v in used: print(f"  · {u}  以前填过了，不用再填")

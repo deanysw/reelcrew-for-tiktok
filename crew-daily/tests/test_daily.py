@@ -79,5 +79,9 @@ class T(tp.Base):
         self.go("ads-done", v, "--write"); self.assertEqual(self.db()["r1"]["广告绑定情况"], ["别的计划"])
     def test_today(self):
         rc, o = self.go("today"); self.assertEqual(rc, 0, o); self.assertIn("示例台灯/示例台灯 Mini 3 条", o)
+    def test_today_shows_tiktok_handle(self):
+        t = P.now_bj() + P.dt.timedelta(hours=5)   # 表里的叫法和 TikTok 账号名不同，要显示后者，免得发错账号
+        self.rows.append({"record_id": "recH", "关联脚本": [], "发布情况": [P.BY_HAND_WAIT], "发布账号": ["示例账号二"], "发布日期": t.strftime("%Y-%m-%d %H:%M"), "发布核验说明": P.BY_HAND, "视频标题": "x"}); self.save()
+        rc, o = self.go("today"); self.assertEqual(rc, 0, o); self.assertIn("@example_home_2", o); self.assertNotIn("@示例账号二", o)
 del tp.Base
 if __name__ == "__main__": unittest.main(argv=[sys.argv[0]])
