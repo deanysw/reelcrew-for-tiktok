@@ -247,7 +247,8 @@ def cmd_today(a):
     groups = {k: g for g, ks in {group_of(sc["products"], c): sc["products"] for sc in c["seats"].values()}.items() for k in ks}
     ready = {g: sum(groups.get(x["product"]) == g for x in items) for g in dict.fromkeys(groups.values())}
     print(f"北京时间 {now:%m-%d %H:%M}\n\n1. 到点还没核对：{len(due)} 条" + ("  → 用 crew-publish 核对昨天的发布" if due else ""))
-    print(f"2. 已公开、还没加广告：{sum(map(len, todo.values()))} 条" + ("  → ads" if todo else "") + (f"（另有 {len(odd)} 条要人看，见 ads）" if odd else ""))
+    if not P.cfg().get("ads"): print("2. 加广告：没配置，跳过")
+    else: print(f"2. 已公开、还没加广告：{sum(map(len, todo.values()))} 条" + ("  → ads" if todo else "") + (f"（另有 {len(odd)} 条要人看，见 ads）" if odd else ""))
     print(f"3. 剪好、可以排期：{'，'.join(f'{g} {n} 条' for g, n in ready.items())}" + ("  → 用 crew-publish 排今天的发布" if items else ""))
     print(f"4. 接下来 3 天的空位：{'，'.join(f'{g} {free.get(g, 0)} 个' for g in ready)}")
     need = {g: max(0, free.get(g, 0) - ready[g]) for g in ready}

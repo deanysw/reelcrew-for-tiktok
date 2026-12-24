@@ -642,12 +642,12 @@ def cmd_first(a):
     print("第一条视频" + (f"（编号 {no}）" if main else "") + "：" + ("全部走通了，可以照平常的节奏做了。" if now is None else f"共 {len(steps)} 步，现在是第 {now + 1} 步。"))
     for i, (n, ok, tip) in enumerate(steps): print(f"{'✓' if ok else '→' if i == now else '○'} {i + 1}. {n}" + (f"\n     现在做：{tip}" if i == now else ""))
     if no and not main: print(f"注意：编号 {no} 在{T()}里找不到，可能换过表格，或者被人删了。")
-    if now is not None: print("\n以上只是查看，什么都没改。卡住了看 docs/first-run.md 的「卡住了找谁」。")
+    if now is not None: print("\n以上只是查看，什么都没改。卡住了看 docs/first-run.md 的「卡住了怎么办」。")
 def cmd_submit(a):
     c = cfg(); j = load_json(a.plan); items = j["items"]
     if publish_kind() != "takeflow": raise Stop("现在选的是手动发布，不会用 TakeFlow。记排期用 manual；想改用 TakeFlow，先运行 start.py choose publish=takeflow")
     if a.confirm != code_of(items): raise Stop("确认码不对。清单出完之后改过的话，先运行 show 重新给人看一遍")
-    if not local().get("name"): raise Stop("先运行 publish.py config --name 你的名字（会记在记录表里，方便同事知道是谁提交的）")
+    if not local().get("name"): raise Stop("先运行 publish.py config --name 你的名字（会记在记录表里，几个人一起用时，知道是谁提交的）")
     if a.only: keep = set(re.split(r"[,，\s]+", a.only)); items = [x for x in items if x["number"] in keep]
     if not items: raise Stop("没有要提交的条")
     todo = [x for x in items if not (load_json(ev_file(x["number"]), {}) or {}).get("main")]

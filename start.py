@@ -49,7 +49,7 @@ def check():
         if not ok and tip:print('    建议：'+tip)
     t=None
     try:c=json.loads((folder/'config.json').read_text(encoding='utf8'))
-    except FileNotFoundError:c=None;item('资料夹',False,'还没有','运行 python3 start.py profile 生成；同事给过你 profile 文件夹，就直接放到这里')
+    except FileNotFoundError:c=None;item('资料夹',False,'还没有','运行 python3 start.py profile 生成；别人给过你 profile 文件夹，就直接放到这里')
     except ValueError as e:c=None;item('资料夹',False,f'config.json 格式有误：{e}','多半少了逗号或引号，让 AI 帮你改')
     if c:t=crew();P=t.P;u=t.using();blank=[k for k,v in t.chosen().items() if not v] if 'tools' in c else []
     miss=[x for x in ('ffmpeg','ffprobe') if not shutil.which(x)]

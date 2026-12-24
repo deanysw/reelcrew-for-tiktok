@@ -6,9 +6,11 @@
 **不要把 `profile/` 的内容写进仓库里的其他文件，也不要提交或上传它。**
 
 - **用户只给了链接**：先问清或用默认位置（用户文件夹），`git clone https://github.com/deanysw/reelcrew-for-tiktok`。电脑没有 git，就下载 https://github.com/deanysw/reelcrew-for-tiktok/archive/refs/heads/main.zip 解压，文件夹改名为 `reelcrew-for-tiktok`。已经有这个文件夹就不要覆盖，用 `git pull` 更新，再运行一次 `start.py install`（旧技能会留底，`profile/` 不受影响）。用户另外给了 `profile` 文件夹或压缩包，先放进项目目录再安装。
+- **默认用户是一个人，没有同事、管理员可问，业务也和示例不一样。** 需要账号或权限而用户没有的，直接推荐不用账号的做法（本机记录表、Kokoro、手动发），照 `docs/first-run.md` 的「卡住了怎么办」，不要停在「去找某某开通」。
+- **第一次先问一句：你做什么业务，想发到哪里？** 卖货、发 TikTok 的，照下面走。不卖货（门店、课程、软件、接客户的活），读 `docs/adapt.md`，照那张表填资料夹，`ads` 和 `season` 删掉。不发 TikTok 的，如实说：写稿、配音、剪辑都能用，排期和核对只支持 TikTok，发布时间按美国洛杉矶算。
 - **第一次，按顺序做五步**，每步做完告诉用户结果：
   1. 安装：`python3 -I -B start.py install`。没有资料夹会自动生成。
-  2. 选工具：`python3 -I -B start.py choose` 列出选项。**一次只问一样**，按 记录表 → 配音 → 发布 → 视频转文字 → 素材放哪 的顺序。每样说清差别和要不要花钱，推荐一个。用户说没想法、都行、你定，就用默认的，剩下的不再问，运行 `choose default`（会在用户文件夹里建「短视频素材」）。用户说过素材放哪，就一条命令写完：`choose default files=文件夹位置`，不要先跑 default 再改。选好的一起写：`choose table=notion voice=kokoro publish=manual files=文件夹位置`。同事给过 `profile` 文件夹、里面已经选好的，不用再问。
+  2. 选工具：`python3 -I -B start.py choose` 列出选项。**一次只问一样**，按 记录表 → 配音 → 发布 → 视频转文字 → 素材放哪 的顺序。每样说清差别和要不要花钱，推荐一个。用户说没想法、都行、你定，就用默认的，剩下的不再问，运行 `choose default`（会在用户文件夹里建「短视频素材」）。用户说过素材放哪，就一条命令写完：`choose default files=文件夹位置`，不要先跑 default 再改。选好的一起写：`choose table=notion voice=kokoro publish=manual files=文件夹位置`。别人给过 `profile` 文件夹、里面已经选好的，不用再问。
   3. 自动装：`python3 -I -B start.py setup`，直接运行，不用再问；要下载几百 MB，先说一声。没装成的看它说的原因，重跑时装好的跳过，声音模型从断开的地方接着下。
   4. 连接账号：setup 会列出哪些要用户本人登录。读 `docs/connect.md`，**一次带用户做一个**，把 `python3 start.py connect 工具名` 的完整命令（带项目文件夹位置）给用户，在他自己的终端运行，说清点哪里、看到什么算成功。用户暂时没有账号或嫌麻烦，就先换回默认的，不要卡住。
   5. 体检和试跑：`python3 -I -B start.py check`，只读。**满足的一句话带过，不要再动它。** 不满足的，用大白话说差什么、建议怎么调整，用户同意了再改，改完再体检。账号和产品还是示例的，只问三样：TikTok 账号、产品名、卖点和不能说的，照 `docs/first-account.md` 填，示例全部换掉，别的不用问；用户还没有真实账号，就停在这里说清楚差什么，不要编。通过后运行 `python3 -I -B start.py try`，它不写记录表、不发布。

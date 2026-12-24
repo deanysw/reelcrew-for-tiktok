@@ -192,9 +192,9 @@ def connect_feishu():
     if not lark_ok(): install_lark()
     b, name = P.lark_bin(), P.lark_profile(); ok, text = ask(b, "--profile", name, "auth", "status", "--json")
     if "not_configured" in text or "not found" in text:
-        print("第 1 步　建一个只给自己用的飞书应用。公司有现成批准的应用，就按 Control+C 停下，先问管理员。\n　　　　 下面会给一个网址，在浏览器里打开，照着点。"); run(b, "config", "init", "--new", "--name", name)
+        print("第 1 步　建一个只给自己用的飞书应用。用自己的飞书号，或者自己是管理员，直接往下做就行。\n　　　　 用公司飞书、公司要求审批的，会提示等审批；不想等就按 Control+C，先用本机记录表。\n　　　　 下面会给一个网址，在浏览器里打开，照着点。"); run(b, "config", "init", "--new", "--name", name)
     print("第 2 步　登录。只读：能看任务和排期预览。读写：还能登记成片、记排期、补缺的列。")
     scope = "base:field:read base:table:read base:record:read"
-    if P.typed("要能写表吗？（表格管理员要先同意）能写就输入 y，只看不写输入 n，再按回车：", ("y", "yes", "是", "write")): scope += " base:record:create base:record:update base:field:create"
+    if P.typed("要能写表吗？（表格是别人的，要先得到对方同意）能写就输入 y，只看不写输入 n，再按回车：", ("y", "yes", "是", "write")): scope += " base:record:create base:record:update base:field:create"
     run(b, "--profile", name, "auth", "login", "--scope", scope); print("第 3 步　核对是不是你本人的账号。"); P.cmd_bind(None)
     print("\n回到 AI 那里说「飞书连好了」，把多维表格的网址发给它。")
