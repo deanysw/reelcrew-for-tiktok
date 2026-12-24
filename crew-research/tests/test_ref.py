@@ -31,7 +31,7 @@ class T(unittest.TestCase):
     def test_other_platforms_and_offline(self):
         for u in ("https://www.youtube.com/watch?v=aaa", "https://www.youtube.com/watch?v=bbb", "https://www.instagram.com/reel/Cxyz/?igsh=1", "https://www.tiktok.com/@x/video/7600000000000000099"):
             rc, o = self.go("add", "--link", u); self.assertEqual(rc, 0, o)
-        self.assertEqual(len(self.ids()), 4); self.assertIn("标题和作者没查到", o); self.assertEqual(self.go("add", "--link", "没有链接")[0], 2)
+        self.assertEqual(len(self.ids()), 4); self.assertIn("没查到标题", o); self.assertEqual(self.go("add", "--link", "没有链接")[0], 2)
     def test_link_only_cannot_be_analysed(self):
         self.go("add", "--link", LINK); rc, o = self.go("save", self.ids()[0], "--json", self.put("a.json", GOOD)); self.assertEqual(rc, 2); self.assertIn("只有链接", o)
     def test_text_to_script(self):

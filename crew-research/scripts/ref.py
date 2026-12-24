@@ -69,11 +69,12 @@ def clean_link(raw):
         return url, "youtube:" + i, say
     return url, "url:" + re.sub(r"^www\.", "", host) + u.path.rstrip("/"), say
 def about(url):
-    """TikTok 官方的公开查询，只有标题和作者。"""
+    """TikTok 官方的公开查询，只有标题和作者。它有时两样都不给，作者就从链接里的 @账号 取。"""
     if "tiktok.com" not in url: return {}
+    at = re.search(r"/@([\w.\-]+)/", url); own = {"author": "@" + at.group(1)} if at else {}
     try: d = json.loads(fetch("https://www.tiktok.com/oembed?url=" + urllib.parse.quote(url, safe=""))[1])
-    except (OSError, ValueError): return {}
-    return {k: str(d[s])[:500] for k, s in (("title", "title"), ("author", "author_name")) if d.get(s)}
+    except (OSError, ValueError): return own
+    return {**own, **{k: str(d[s])[:500] for k, s in (("title", "title"), ("author", "author_name")) if d.get(s)}}
 
 
 # ---------- 认文件 ----------
@@ -146,7 +147,7 @@ def unseen(c):
     return out
 def line(c):
     p = (c.get("analysis") or {}).get("product")
-    return f"{c['id']}　{state(c)}　{(c.get('title') or c.get('note') or (c.get('script') or '').split(chr(10))[0] or c.get('link') or Path(c.get('video') or '').name or '截图')[:40]}" + (f"　配 {p}" if p else "")
+    return f"{c['id']}　{state(c)}　{(c.get('title') or c.get('note') or (c.get('script') or '').split(chr(10))[0] or (c.get('link') or '').replace('https://www.tiktok.com/', '') or Path(c.get('video') or '').name or '截图')[:40]}" + (f"　配 {p}" if p else "")
 
 
 # ---------- 命令 ----------
@@ -179,7 +180,7 @@ def collect(link=None, video=None, script=None, images=(), note=None, to=None, d
             if d.name not in c.setdefault("images", []): c["images"].append(d.name)
         if link and online and not c.get("title"):
             info = about(got["link"]); got.update(info)
-            if not info and "tiktok.com" in got["link"]: say.append("标题和作者没查到（网络不通，或视频已删除），不影响继续")
+            if not info.get("title") and "tiktok.com" in got["link"]: say.append("没查到标题（TikTok 没给，或网络不通），不影响继续")
         changed = [k for k in ("link", "video", "script") if got.get(k) and c.get(k) and c[k] != got[k]]
         if c.get("analysis") and not new and any(got.get(k) and c.get(k) != got[k] for k in ("video", "script")): say.append("内容变了，之前的拆解要重看一遍")
         if "script" in changed and not to: got.pop("script")
