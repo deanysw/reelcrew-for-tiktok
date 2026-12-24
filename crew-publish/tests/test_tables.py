@@ -62,10 +62,16 @@ class Flow(tp.Base):
         rc, o = self.go(P.main, "manual", p, "--confirm", code); self.assertEqual(rc, 0, o); self.assertIn("还没有发布", o); self.assertEqual(self.tf.calls, [])
         rc, o = self.go(P.main, "manual", p, "--confirm", code); self.assertEqual(rc, 1, o); self.assertEqual(len(self.table_rows()), 2); self.assertEqual(self.plan()[1], [])
         a = next(r for r in self.table_rows() if not P.is_master(r)); self.assertEqual(P.flat(a["发布情况"]), "待手动发布"); self.assertEqual(P.links(a), {m["record_id"]}); self.assertEqual(P.bj_of(a["发布日期"]).strftime("%Y-%m-%d %H:%M"), items[0]["bj"])
+        self.assertIn("等你到点自己发：1 条", self.go(D.main, "today")[1])
         when = P.now_bj() - dt.timedelta(hours=3); P.put(a["record_id"], {"发布日期": when.strftime("%Y-%m-%d %H:%M")}); url = f"https://www.tiktok.com/@{items[0]['handle']}/video/{(int(when.timestamp()) + 7200) << 32}"
         rc, o = self.go(P.main, "verify"); self.assertIn("把视频链接给我", o); self.assertEqual(self.tf.calls, [])
         rc, o = self.go(P.main, "links", url, "--write"); self.assertIn("「已发布」1 条", o); self.assertEqual({P.flat(r["当前步骤"]) for r in self.table_rows()}, {"已发布"}); self.assertIn(url, [P.flat(r["发布连接"]) for r in self.table_rows()])
         self.assertIn("1 条", self.go(D.main, "today")[1])
+    def test_lock_cannot_be_deleted(self):
+        """有的 AI 工具拦住删文件夹：写成功就算成功，下一条命令也不能被挡住。"""
+        lock = P.HOME / "video-operation.lock"; lock.mkdir(parents=True)
+        with patch.object(Path, "rmdir", side_effect=OSError(5, "x")): P.unlock_dir(lock)
+        self.assertFalse(lock.exists())
     def test_old_table(self):
         """老表没有「待手动发布」这个选项：照旧写「已定时」，后面照样走得通。"""
         old = FT.read_fields

@@ -32,7 +32,7 @@ from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
 cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 
@@ -433,8 +433,11 @@ def compare_voice(plan_lines, voice):
     return mism
 
 
-VERSION_PLAN_KEYS = ("gap", "captions", "caption_style", "caption_font", "caption_fontfile", "caption_words",
+VERSION_PLAN_KEYS = ("gap", "captions", "caption_style", "caption_position", "caption_font", "caption_fontfile", "caption_words",
                      "bgm_volume")     # plan fields that change the picture or sound; notes and key order don't
+
+
+CAPTION_AT = {"bottom": 2, "middle": 10, "top": 6}   # FFmpeg 读 SRT 用的是旧版编号：上 6、中 10（不是 8 和 5）
 
 
 def captions_on(plan):
@@ -1060,6 +1063,11 @@ def cmd_render(a):
         if any(c[2] for c in cues):
             srt = td / "captions.srt"
             style = plan.get("caption_style", "Fontsize=13,Outline=2,Shadow=0,MarginV=70,Bold=1")
+            pos = plan.get("caption_position")
+            if pos:
+                if pos not in CAPTION_AT:
+                    raise Stop(f"caption_position 写的是「{pos}」，只能写 top、middle 或 bottom")
+                style += f",Alignment={CAPTION_AT[pos]}" + (",MarginV=40" if pos == "top" else "")
             fs = float((re.search(r"Fontsize=([0-9.]+)", style) or [0, 16])[1])
             _EXTRA_WORDS[:] = [w for w in plan.get("caption_words", []) if isinstance(w, str)]
             srt.write_text("".join(f"{n}\n{srt_time(s)} --> {srt_time(e)}\n{wrap_caption(txt, W, H, fs)}\n\n"
@@ -1504,8 +1512,9 @@ def _next_step(a):
                          skill="auto-edit", version=ver, **extra))
     n_final, n_files = _finals_count(led)
     sizes = f"（{n_files} 个尺寸文件）" if n_files > n_final else ""
-    return out(_step("done", f"这一轮都做完了：{n_final} 条成片{sizes}。想做下一条，就写新脚本；拍了新素材，丢进素材库再叫我。",
-                     ask="接下来想做什么？", fresh=sum(1 for s in tagged if uses_of(root).get(s["id"], 0) == 0)))
+    # 本仓库加的一处：成片后面还有登记和排期，别让用户以为已经发了
+    return out(_step("done", f"剪辑这一步做完了：{n_final} 条成片{sizes}。成片还不会自动发布，要先登记进记录表，再排发布时间。登记过的不用再登记；想做下一条，就写新脚本。",
+                     ask="要登记刚做好的这条，还是做下一条？", do="登记和排期用 crew-daily、crew-publish；先用 daily.py today 看有没有登记过", fresh=sum(1 for s in tagged if uses_of(root).get(s["id"], 0) == 0)))
 
 
 

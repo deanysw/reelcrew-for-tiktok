@@ -250,7 +250,10 @@ def cmd_today(a):
     print(f"3. 剪好、可以排期：{'，'.join(f'{g} {n} 条' for g, n in ready.items())}" + ("  → 用 crew-publish 排今天的发布" if items else ""))
     print(f"4. 接下来 3 天的空位：{'，'.join(f'{g} {free.get(g, 0)} 个' for g in ready)}")
     need = {g: max(0, free.get(g, 0) - ready[g]) for g in ready}
-    print("   还要剪：" + "，".join(f"{g} {n} 条" for g, n in need.items() if n) if any(need.values()) else "   3 天内的成片够了")
+    print("   想排满还要剪：" + "，".join(f"{g} {n} 条" for g, n in need.items() if n) if any(need.values()) else "   3 天内的成片够了")
+    mine = sorted((P.planned(r), flat(r.get("发布账号")), flat(r.get("视频标题"))) for r in rows if not P.is_master(r) and flat(r.get("发布情况")) in P.WAITING
+                  and P.BY_HAND in flat(r.get("发布核验说明")) and P.planned(r) and P.planned(r) > now)
+    if mine: print(f"   排好了、等你到点自己发：{len(mine)} 条。最近一条：北京 {mine[0][0]:%m-%d %H:%M}  @{mine[0][1].lstrip('@')}  {mine[0][2][:40]}")
     if trial: print(f"5. 试跑中、等你排期：{'、'.join(trial)}")
     why = {}
     for x in skip: why.setdefault(re.sub(r"[：:].*", "", x["why"]), []).append(x["number"])

@@ -51,7 +51,7 @@ def test():
             summary=[line for line in result.stderr.splitlines() if line.startswith('Ran ')]
             if result.returncode or not summary or not any(line.startswith('OK') for line in result.stderr.splitlines()):
                 raise SystemExit('离线模拟未通过 '+f+'\\n'+result.stderr[-1200:])
-            print('离线模拟',f,summary[-1],'OK','（没装 FFmpeg，看视频的那项先跳过）' if 'skipped' in result.stderr else '')
+            print('离线模拟',f,summary[-1],'OK','（FFmpeg 还没装，看视频的那项先跳过。下一步会自动装，最后试跑时会用到）' if 'skipped' in result.stderr else '')
         print('离线回归通过。没有联网。')
 if __name__=='__main__':
     os.umask(0o077)

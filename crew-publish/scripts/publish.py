@@ -883,6 +883,12 @@ def main(argv=None):
     a = p.parse_args(argv)
     try: return a.fn(a) or 0
     except (Stop, TakeFlowError, TimeoutError) as e: print(f"停：{e}", file=sys.stderr); return 2
+def unlock_dir(lock):
+    """有的 AI 工具不让程序直接删文件夹，删不掉就挪走，别让已经写成功的命令报错，也别把下一条命令挡住。"""
+    try:lock.rmdir()
+    except OSError:
+        try:lock.rename(Path(tempfile.mkdtemp(prefix="old-lock-",dir=lock.parent))/lock.name)
+        except OSError:print(f"注意：上面的结果已经完成。锁文件夹没清掉，请手动删除：{lock}",file=sys.stderr)
 def cli(fn):
     # Offline by default. A switch is only a safety interlock, not a grant of authority.
     os.umask(0o077)
@@ -903,6 +909,6 @@ def cli(fn):
             return fn()
         except Stop as exc:
             print(str(exc),file=sys.stderr);return 2
-        finally:lock.rmdir()
+        finally:unlock_dir(lock)
     return fn()
 if __name__ == "__main__": sys.exit(cli(main))

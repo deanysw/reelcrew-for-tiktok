@@ -58,7 +58,8 @@ def choose(items):
     if share and (share != "default" or placeholder):
         d = Path.home() / "短视频素材" if share == "default" else Path(share).expanduser()
         if share == "default": (d / P.cfg()["library"]).mkdir(parents=True, exist_ok=True)
-        if not d.is_dir(): raise P.Stop(f"没有这个文件夹：{d}。先连上硬盘或 NAS，或者换一个位置")
+        if not d.is_dir() and Path.home() in d.parents and d.parent.is_dir(): d.mkdir(); print(f"✓ 新建了文件夹：{d}")   # 只在用户自己的文件夹里建；硬盘和 NAS 没连上时不能乱建
+        if not d.is_dir(): raise P.Stop(f"没有这个文件夹：{d}。在外接硬盘或 NAS 上就先连上；在这台电脑上就先建好上一层文件夹，或者换一个位置")
         P.FT.write_config(P, {"share_prefix": d.as_posix()}); print(f"✓ 素材和成片放在：{d}")
     for k, v in using().items(): print(f"✓ {k}：{CHOICES[k][1][v]}")
     if before != using()["table"] and before == "local" and P.tables.Local(P).file.exists(): print("注意：本机记录表里已有的记录不会自动搬过去，文件还留着")

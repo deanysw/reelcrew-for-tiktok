@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves this folder out
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 SCHEMA = "clipmind/v1"
 DATA = ".clipmind"
 LEGACY_DATA = (".reelcrew",)          # older libraries keep working in place
@@ -297,7 +297,8 @@ def products_of(root):
     p = data_dir(root) / "products.md"
     if not p.is_file():
         return []
-    return [m.strip() for m in re.findall(r"^##\s+(.+)$", p.read_text(encoding="utf-8"), re.M)]
+    names = [m.strip() for m in re.findall(r"^##\s+(.+)$", p.read_text(encoding="utf-8"), re.M)]
+    return [n for n in names if n != "示例产品"] or names  # 有了自己的产品，模板里的示例就不算
 
 
 # ---------- ffmpeg helpers ----------
@@ -458,7 +459,7 @@ PRODUCTS_TEMPLATE = """# 产品识别卡
 def cmd_setup(a):
     """Install FFmpeg. Python itself is already running."""
     if shutil.which("ffmpeg") and shutil.which("ffprobe"):
-        return {"ok": True, "ffmpeg": "已安装", "python": sys.version.split()[0]}
+        return {"ok": True, "ffmpeg": "已安装", "path": shutil.which("ffmpeg"), "python": sys.version.split()[0]}
     plan = None if a.portable else install_plan()
     if plan:
         print("正在安装 FFmpeg: " + " ".join(plan), file=sys.stderr)
@@ -482,7 +483,13 @@ def download_ffmpeg():
         z = Path(td) / "ffmpeg.zip"
         try:
             with urllib.request.urlopen(url, timeout=600) as r, open(z, "wb") as f:
-                shutil.copyfileobj(r, f)
+                total = int(r.headers.get("Content-Length") or 0)
+                have, step = 0, total // 5
+                for chunk in iter(lambda: r.read(1 << 20), b""):
+                    f.write(chunk)
+                    if step and (have + len(chunk)) // step > have // step:
+                        print(f"  {(have + len(chunk)) >> 20} / {total >> 20} MB", file=sys.stderr, flush=True)
+                    have += len(chunk)
             zipfile.ZipFile(z).extractall(Path(td) / "x")
         except (OSError, zipfile.BadZipFile) as e:
             raise Stop(f"下载 FFmpeg 失败（{e}）。请检查网络后重试，或从 https://ffmpeg.org/download.html 手动安装")
@@ -814,7 +821,8 @@ def cmd_pending(a):
               "seconds": round(s["end"] - s["start"], 2)}
              for s in idx["shots"].values() if s["status"] == "待打标"]
     return {"pending": len(items), "products": products_of(root), "items": items[: a.limit],
-            "next": "逐张看 sheet 图片，按 references/tag-schema.md 写 JSON，然后运行 tag --file"}
+            "next": "逐张看 sheet 图片，按 references/tag-schema.md 写 JSON，然后运行 tag --file" if items
+            else "镜头都打好标了，可以找镜头、配脚本"}
 
 
 def validate_tag(t, products):
