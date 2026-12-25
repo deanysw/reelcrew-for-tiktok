@@ -253,7 +253,7 @@ def free_slots(rows, c, now, days):
             out[g] = out.get(g, 0) + max(0, min(n, c["per_seat_per_day"] - day.get((s, d.isoformat()), 0)))
     return out, bad
 def cmd_today(a):
-    c = P.cfg(); now = P.now_bj(); rows = rows_all(); due = P.due_rows(rows, c, now, 14); todo, odd = ad_todo(rows, 14)
+    c = P.cfg(); now = P.now_bj(); rows = rows_all(); due = P.due_rows(rows, c, now, 30); todo, odd = ad_todo(rows, 14)
     items, skip = P.build_plan(rows, c, file_check=False, limit=999); free, bad = free_slots(rows, c, now, 3)
     trial = [num(r.get("脚本编号")) for r in rows if P.is_master(r) and flat(r.get("异常原因")).startswith(TRIAL) and flat(r.get("当前步骤")) == "待排期"]
     groups = {k: g for g, ks in {group_of(sc["products"], c): sc["products"] for sc in c["seats"].values()}.items() for k in ks}
