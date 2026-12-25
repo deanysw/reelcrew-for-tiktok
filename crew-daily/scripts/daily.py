@@ -177,7 +177,9 @@ def cmd_register(a):
         P.put_check(rid, {"异常原因": f"编号 {x['number']} 和别人同时占用，要改号"})
         raise Stop(f"编号 {x['number']} 刚好被别人同时占用。这一行已标在「异常原因」里，不会被排期。请在{P.T()}把编号、「成片文件」里的编号改成新号，或找负责人")
     P.first_state(number=x['number'])
-    print(f"\n✓ 登记好了：{x['number']}，{P.T()}行 {rid}"); return 0
+    print(f"\n✓ 登记好了：{x['number']}，{P.T()}行 {rid}")
+    if P.review_on(): import review; review.after_change(rid, x["number"])
+    return 0
 def cmd_release(a):
     hit = [r for r in find_masters(rows_all(), a.number) if flat(r.get("异常原因")).startswith(TRIAL)]
     if len(hit) != 1: raise Stop(f"没找到带「{TRIAL}」标记的 {a.number}")

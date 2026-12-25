@@ -46,6 +46,20 @@ class T(tp.Base):
         self.assertEqual(self.db(), before)
     def test_mark_old_ones(self):
         self.edit(异常原因=None); self.assertIn("没标：4 条", self.go("list")[1]); self.assertEqual(self.go("mark", self.no, "--write")[0], 0); self.assertEqual(self.row()["异常原因"], "待审片")
+    def test_video_in_table(self):
+        import os; Path(os.environ["FAKE_DB"] + ".files").mkdir(); self.c["review"]["video"] = True; self.c["fields"] = {"审片视频": "英语成片1"}
+        rc, o = self.go("upload", self.no, "--write"); self.assertEqual(rc, 0, o); self.assertEqual(len(self.row()["英语成片1"]), 1); self.go("fix", self.no, "--note", "x", "--write"); old = self.row()["英语成片1"]
+        rc, o = self.go("swap", self.no, self.v2, "--same-script", "--write"); self.assertEqual(rc, 0, o); x = self.row()["英语成片1"]; self.assertEqual([y["name"] for y in x], [f"{self.no}-F-v2.mp4"])
+        self.edit(英语成片1=old); rc, o = self.go("pass", self.no, "--write"); self.assertEqual(rc, 2); self.assertIn("不是最新", o)   # 看的是旧片，不算
+        self.go("upload", self.no, "--write"); self.assertEqual(self.go("pass", self.no, "--write")[0], 0); os.environ["FAKE_BROKEN"] = "1"
+        try: self.assertIn("补传", self.go("swap", self.no, self.clip3(), "--same-script", "--force", "--write")[1])
+        finally: os.environ.pop("FAKE_BROKEN")
+        self.assertEqual(self.go("pass", self.no, "--write")[0], 2)
+    def clip3(self): f = self.d / "v3.mp4"; f.write_bytes(b"cut-3"); return f
+    def test_reminds_banned_words(self):
+        self.c["flow"] = {"script_block": {"lamp": [[r"\bfolds flat\b", "停用了"]]}}
+        for cmd in (("list",), ("show", self.no), ("pass", self.no)): rc, o = self.go(*cmd); self.assertEqual(rc, 0, o); self.assertIn("停用了", o)
+        self.go("fix", self.no, "--note", "x", "--write"); self.assertNotIn("通过：", self.go("pass", self.no)[1])
     def test_off_by_default(self):
         self.c.pop("review"); self.edit(异常原因=None); self.assertEqual(len(self.plan()[0]), 1); self.assertEqual(self.go("list")[0], 2)
 
