@@ -266,7 +266,7 @@ def after(r):
     if s == "脚本复制": return "空稿，写稿：flow.py script 稿子.json --number " + no if not flat(r.get("英语脚本")).strip() else f"缺镜头，换画面提示或补拍，好了 flow.py shots {no} --ok" if miss else f"稿写好了，拿来做：flow.py take {no}"
     if s == "待配音": return f"查镜头：flow.py shots {no} --ok 或 --missing" if not shots_ok(r) else f"台词改过，要重新配音：flow.py voice {no} --audio 文件 --by 声音名 --replace" if files(r) and redo(r) else f"已有配音，听一遍：对得上用 flow.py voice {no} --keep，对不上重配" if files(r) else f"配音：flow.py voice {no} --audio 文件 --by 声音名"
     if s == "待剪辑": return "缺镜头，补上后 flow.py shots " + no + " --ok" if miss or flat(r.get("素材状态")) == MISS else f"查镜头：flow.py shots {no} --ok" if not shots_ok(r) else f"剪辑，剪好 daily.py register 成片.mp4 --product {P.product_kind(r, P.cfg())[0] or '产品代号'} --number {no}"
-    if s in ("待排期", "已排期", "已发布"): return {"待排期": "排期：crew-publish", "已排期": "到点核对：crew-publish verify", "已发布": "做完了"}[s]
+    if s in ("待排期", "已排期", "已发布"): return {"待排期": f"审片：review.py show {no}" if P.review_on() and not P.reviewed(r) else "排期：crew-publish", "已排期": "到点核对：crew-publish verify", "已发布": "做完了"}[s]
     return "不在这套流程里，不动"
 def cmd_list(a):
     conf(); rows = [r for r in P.load_rows(READ) if P.is_master(r)]; limit = P.now_bj().date() - dt.timedelta(days=int(conf().get("old_days") or 30)); on = conf().get("products")

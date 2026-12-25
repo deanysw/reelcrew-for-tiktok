@@ -69,17 +69,9 @@ def trial_on(c=None, now=None):
     l = (c or P.cfg()).get("legacy_automation") or {}
     return bool(l) and (now or P.now_bj()).date().isoformat() <= l["until"]
 
-def prepare(a, rows, now=None):
-    """检查一条成片，返回要写什么。任何一项不对就停，什么都不写。"""
-    now = now or P.now_bj(); c = P.cfg(); v = Path(a.video).expanduser()
-    if a.product not in c["products"]: raise Stop(f"没有产品 {a.product}，可选：{'、'.join(c['products'])}")
-    if not v.is_file(): raise Stop(f"找不到成片 {v}")
-    if v.suffix.lower() != ".mp4": raise Stop("成片要是 .mp4")
-    sha = sha_of(v); lib, man, tl = archive_of(v, sha, a.library)
-    old = [r for r in rows if sha in (flat(r.get("成片文件")) + flat(r.get("素材链接"))).lower()]
-    if old:
-        m = next((r for r in old if P.is_master(r)), None)
-        return {"already": num(m.get("脚本编号")) if m else "（账号行）", "step": flat((m or old[0]).get("当前步骤"))}
+def clip_of(a, v, sha):
+    """一条成片念了什么、开头是实拍还是 AI。返回 (台词, 出片档案, 视频类型)；没有档案又没给台词，台词是空的。"""
+    lib, man, tl = archive_of(v, sha, a.library)
     if man:
         if man.get("kind") != "final": raise Stop("这是试片或带字卡的样片，不是正式版。先用 ReelCrew 出正式版，再登记")
         lines = [flat(x.get("text")).strip() for x in tl.get("lines") or []]; w, h = (int(x) for x in str(man["size"]).split("x"))
@@ -90,13 +82,27 @@ def prepare(a, rows, now=None):
         t = " ".join(l.strip() for l in Path(a.script).expanduser().read_text(encoding="utf-8").splitlines() if l.strip() and not l.strip().startswith("#"))
         if script and words(t) != words(script): raise Stop("台词文件和这条成片里念的不一样")
         script = script or t
-    if not script: raise Stop("这条成片没有 ReelCrew 档案，不知道它念了什么。加 --script 台词.txt；用 ReelCrew 出的片子加 --library <素材库文件夹>")
+    if not script: return "", man, None
     if re.search(r"[\u4e00-\u9fff]", script): raise Stop("台词里有中文。这套流程只发英文")
     kind = {"实拍": "纯实拍", "AI开头": "AI+实拍"}.get(a.video_type)
     if not kind:
         ai = opens_with_ai(lib, tl) if man else None
         if ai is None: raise Stop("看不出开头是实拍还是 AI 画面。加 --video-type 实拍 或 --video-type AI开头")
         kind = "AI+实拍" if ai else "纯实拍"
+    return script, man, kind
+def prepare(a, rows, now=None):
+    """检查一条成片，返回要写什么。任何一项不对就停，什么都不写。"""
+    now = now or P.now_bj(); c = P.cfg(); v = Path(a.video).expanduser()
+    if a.product not in c["products"]: raise Stop(f"没有产品 {a.product}，可选：{'、'.join(c['products'])}")
+    if not v.is_file(): raise Stop(f"找不到成片 {v}")
+    if v.suffix.lower() != ".mp4": raise Stop("成片要是 .mp4")
+    sha = sha_of(v)
+    old = [r for r in rows if sha in (flat(r.get("成片文件")) + flat(r.get("素材链接"))).lower()]
+    if old:
+        m = next((r for r in old if P.is_master(r)), None)
+        return {"already": num(m.get("脚本编号")) if m else "（账号行）", "step": flat((m or old[0]).get("当前步骤"))}
+    script, man, kind = clip_of(a, v, sha)
+    if not script: raise Stop("这条成片没有 ReelCrew 档案，不知道它念了什么。加 --script 台词.txt；用 ReelCrew 出的片子加 --library <素材库文件夹>")
     day = now.date(); row = None
     if a.number:
         hit = find_masters(rows, a.number)
@@ -125,6 +131,7 @@ def payload_of(x, now):
     if not flat(r.get("英语脚本")).strip(): p["英语脚本"] = x["script"]
     if x["reference"] and not flat(r.get("参考视频")).strip(): p["参考视频"] = x["reference"]
     if x["trial"]: p["异常原因"] = f"{TRIAL}：{(P.local().get('name') or '本人')}，等本人排期"   # 旧的自动排期也读这张表时，有这个标记它就不会拿走
+    if P.review_on(): p["异常原因"] = P.REVIEW_WAIT   # 过审时再按要不要避开旧流程，换成标记或清空
     if not x["row"]: p.update({"脚本编号": no, "主记录": True, "脚本产品": [names()[x["product"]]], "标题": x["title"]})
     return p
 def copy_checked(src, dst, sha):
@@ -149,7 +156,8 @@ def cmd_register(a):
     for p in x["caption_problems"]: print(f"注意，排期时会被拦下：{p}")
     if {"纯实拍": "real", "AI+实拍": "hybrid"}[x["type"]] not in P.cfg()["video_types_on_takeflow"]: print("注意：开头是 AI 画面，排期时会跳过。" + (P.cfg().get("other_channel_note") or ""))
     if x["reference"]: print(f"参考视频：{flat((x['row'] or {}).get('参考视频')).strip() or x['reference']}")
-    if x["trial"]: print(f"试跑期：会带上「{TRIAL}」标记，旧的自动排期不会拿走。排期前先运行 release {x['number']}")
+    if P.review_on(): print("登记后是「待审片」，负责人说通过才能排期")
+    elif x["trial"]: print(f"试跑期：会带上「{TRIAL}」标记，旧的自动排期不会拿走。排期前先运行 release {x['number']}")
     if not a.write: print("\n以上是预览，还没有写。确认后加 --write。"); return 0
     if not P.local().get("name") and P.table_kind() != "local": raise Stop("先运行 crew-publish 的 publish.py config --name 你的名字（记在表里，方便别人知道是谁登记的）")
     p = payload_of(x, P.now_bj()); P.FT.require(P, list(p))
@@ -253,6 +261,8 @@ def cmd_today(a):
     else: print(f"2. 已公开、还没加广告：{sum(map(len, todo.values()))} 条" + ("  → ads" if todo else "") + (f"（另有 {len(odd)} 条要人看，见 ads）" if odd else ""))
     if c.get("flow"): print("   成片以前的稿（待写、待配音、待剪辑）：运行 flow.py list 看")
     print(f"3. 剪好、可以排期：{'，'.join(f'{g} {n} 条' for g, n in ready.items())}" + ("  → 用 crew-publish 排今天的发布" if items else ""))
+    if P.review_on():
+        w = [r for r in rows if P.is_master(r) and flat(r.get("当前步骤")) == "待排期"]; print(f"   等负责人审片：{sum(flat(r.get('异常原因')).startswith(P.REVIEW_WAIT) for r in w)} 条；要改：{sum(flat(r.get('异常原因')).startswith(P.REVIEW_FIX) for r in w)} 条  → review.py list")
     print(f"4. 接下来 3 天的空位：{'，'.join(f'{g} {free.get(g, 0)} 个' for g in ready)}")
     need = {g: max(0, free.get(g, 0) - ready[g]) for g in ready}
     print("   想排满还要剪：" + "，".join(f"{g} {n} 条" for g, n in need.items() if n) if any(need.values()) else "   3 天内的成片够了")

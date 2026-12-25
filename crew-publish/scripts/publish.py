@@ -365,6 +365,12 @@ def final_of(r, no):
         a = re.search(r"^SMB: (.+)$", b, re.M); s = re.search(r"^SHA256: ([0-9a-f]{64})$", b, re.M)
         if a and s: best = (a.group(1).strip(), s.group(1))
     return best
+REVIEW_WAIT, REVIEW_FIX = "待审片", "审片要改"
+def review_on(): return bool((cfg().get("review") or {}).get("required"))
+def review_line(no, sha): return f"【审片通过｜{no}-F｜{sha[:16]}｜"
+def reviewed(r):
+    """现在这一版成片有没有过审。认的是校验码，换了成片就要重新审。"""
+    no = num(r.get("脚本编号")); f = final_of(r, no); return bool(f) and review_line(no, f[1]) in flat(r.get("备注"))
 def local_path(p, c):
     """飞书里记的是 Mac 上的素材盘路径，换成这台电脑上的位置。"""
     root, pre = local().get("share_root"), c["share_prefix"]
@@ -430,6 +436,7 @@ def build_plan(rows, c, now=None, start=None, only=None, product=None, limit=Non
         elif publish_kind() == "takeflow" and vt not in c["video_types_on_takeflow"]: why = f"{TYPE_ZH[vt]} {c.get('other_channel_note') or '不走 TakeFlow 账号'}"
         elif k is None: pass
         elif not fin: why = "「成片文件」列里没有这条的文件路径和校验码"
+        elif review_on() and not reviewed(r): why = "还没过审片（review.py list 看，负责人说通过才能排）"
         elif hold_reason(no, fin[1], holds): why = hold_reason(no, fin[1], holds)
         elif file_check and not local_path(fin[0], c).exists(): why = "素材盘上找不到成片：" + str(local_path(fin[0], c))
         else: why = "；".join(dup_reasons(rows, r["record_id"], fin[1], raw, c))
@@ -544,6 +551,7 @@ def submit_one(tf, it, seats, c):
         rows = load_rows(); me = next((r for r in rows if r["record_id"] == rid), {}); ex = flat(me.get("异常原因")).strip()
         why = dup_reasons(rows, rid, it["sha256"], it["script_number"], c) + [x for x in [hold_reason(no, it["sha256"], load_holds())] if x]
         if why: raise Stop("；".join(why))
+        if review_on() and not reviewed(me): raise Stop("还没过审片，或审过以后换了成片")
         if flat(me.get("当前步骤")) != "待排期": raise Stop(f"{T()}里的步骤现在是「{shown('当前步骤', flat(me.get('当前步骤')))}」，不是「{shown('当前步骤', '待排期')}」")
         if ex and not (LOCK in ex and st.get("token") and st["token"] in ex): raise Stop(f"「异常原因」有内容：{ex[:80]}")
         occ, day, _, bad = occupancy(rows, c)
@@ -642,6 +650,7 @@ def cmd_first(a):
     url = flat(kid.get("发布连接")); t = planned(kid) if kid else None; when = f"北京时间 {t:%m-%d %H:%M}" if t else "排好的时间"; late = bool(t and now_bj() >= t + dt.timedelta(minutes=20))
     steps = [("体检通过，试跑过一遍", bool(j.get("tried")), "说「体检，然后试跑一遍」。看到「试跑完成」就成了"),
              ("剪好一条正式版并登记", bool(main), "先只做一条：写稿、配音、试片、正式版，再说「登记这条，先给我看预览」。看到「登记好了」就成了"),
+             *([("负责人审过片", bool(main and (reviewed(main) or kid)), "说「把待审的片子给我看」，看完告诉 AI 通过，或者哪里要改")] if review_on() else []),
              ("排好发布时间", bool(kid), "说「排这一条的发布，先给我看账号、时间、文案」。" + ("看过没问题，AI 会给你一条命令，由你自己在终端运行" if tf else "看过没问题，让 AI 记下来，到点你自己发")),
              ("公开了，链接也写回记录表", bool(url), (f"到点了，说「核对刚才那条发出去没有」" if late else f"现在不用做事。等到{when}" + ("" if tf else "自己在 TikTok 上发出去") + "，过 20 分钟再说「核对刚才那条发出去没有」"))]
     if ads: steps.append(("加进广告计划", bool(flat(kid.get("广告绑定情况")) and flat(kid.get("广告素材添加状态"))), "说「把刚公开的这条加进广告，点确认前先给我看计划名」"))
@@ -825,6 +834,7 @@ def cmd_manual(a):
         rows = load_rows(); rid = it["record_id"]; me = next((r for r in rows if r["record_id"] == rid), {}); occ = occupancy(rows, c)[0]
         why = dup_reasons(rows, rid, it["sha256"], it["script_number"], c)
         if flat(me.get("当前步骤")) != "待排期": why.append(f"步骤不是「{shown('当前步骤', '待排期')}」")
+        if review_on() and not reviewed(me): why.append("还没过审片，或审过以后换了成片")
         if flat(me.get("异常原因")).strip(): why.append("「异常原因」有内容")
         if (str(it["seat"]), it["bj"]) in occ: why.append("这个账号这个时间已经有别的视频")
         if why: print(f"✗ {it['number']}  {'；'.join(why)}"); continue

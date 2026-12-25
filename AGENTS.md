@@ -30,6 +30,7 @@
 - 出片时返回的历史用量提醒，原样告诉用户并建议换镜头，由用户决定。
 - ReelCrew 检查台词里的数字时，只认素材库的 `.clipmind/products.md`。第一次写稿前看那里有没有这个产品的卖点和不能说的，没有就照 `profile/products.md` 补上。模板自带的「示例产品」整段换掉，用户自己写的产品不删，补之前给用户看。
 - **`config.json` 里有 `flow`**：这张表从写稿就开始记。写稿、查镜头、配音每做完一步，都用 `crew-daily/scripts/flow.py` 记进去，照 crew-daily 的「成片以前」和 `profile/` 里的表格说明做。用户问「表格怎么填、这条该做什么」，先跑 `flow.py list` 或 `show 编号`，再回答。
+- **`config.json` 里 `review.required` 是 true**：剪好登记以后，要负责人看过、说通过，才能排期。照 crew-daily 的「审片」做，不要替他判断通过。
 - 登记、加广告读 `crew-daily/SKILL.md`；排期、提交、核对读 `crew-publish/SKILL.md`；飞书登录读 `crew-daily/references/feishu.md`。
 - **接飞书或 Notion 的表格，先判断再动手**：体检里包含这一项，单独看用 `python3 -I -B start.py table`（只读）。满足就不动。不满足，把要新建的列、要对应的叫法念给用户，同意了才加 `--write`。「要问用户」的一条一条问，用 `--map` 写进去，不要替用户猜。绝不改名、删除、改类型，也不要自己拼命令改表结构。
 - 写记录表、登记、加广告前给用户看预览，用户说可以再执行。提交发布、`unlock`、`requeue` 由用户本人在终端运行，把完整命令给他。本机记录表没有表格界面，用户要拦住一条就用 `publish.py hold 编号 --reason 原因`，不要直接改「记录表.json」。
