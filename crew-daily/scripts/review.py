@@ -120,7 +120,8 @@ def cmd_pass(a):
         if status(r) == "要改": raise Stop(f"{no} 标着要改，还没换新片。真的不用改了，先用 mark {no} 退回待审，再通过")
         if video_on():
             v = videos(r["record_id"])
-            if v and (len(v) > 1 or sha_in_table(r["record_id"], v[0]) != P.final_of(r, no)[1]): raise Stop(f"{no} 飞书里点开的不是最新那一版，负责人看的可能是旧片。先 review.py upload {no} --write，请他再看一遍")
+            if not v: raise Stop(f"{no} 的成片还没传进表里，飞书里点不开。先 review.py upload {no} --write，请负责人看过再通过")
+            if len(v) > 1 or sha_in_table(r["record_id"], v[0]) != P.final_of(r, no)[1]: raise Stop(f"{no} 飞书里点开的不是最新那一版，负责人看的可能是旧片。先 review.py upload {no} --write，请他再看一遍")
         line = f"{P.review_line(no, P.final_of(r, no)[1])}{P.now_bj():%Y-%m-%d}】{who}"
         todo.append((r, no, {"异常原因": f"{D.TRIAL}：{who}，等本人排期" if D.trial_on() else None, "备注": (flat(r.get("备注")) + "\n" + line).strip()}))
         print(f"{'通过' if a.write else '准备通过'}：{no}  {where(r, no)}" + (f"\n      提醒负责人：{warn(r)}" if warn(r) else ""))

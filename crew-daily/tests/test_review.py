@@ -47,7 +47,7 @@ class T(tp.Base):
     def test_mark_old_ones(self):
         self.edit(异常原因=None); self.assertIn("没标：4 条", self.go("list")[1]); self.assertEqual(self.go("mark", self.no, "--write")[0], 0); self.assertEqual(self.row()["异常原因"], "待审片")
     def test_video_in_table(self):
-        import os; Path(os.environ["FAKE_DB"] + ".files").mkdir(); self.c["review"]["video"] = True; self.c["fields"] = {"审片视频": "英语成片1"}
+        import os; Path(os.environ["FAKE_DB"] + ".files").mkdir(); self.c["review"]["video"] = True; self.c["fields"] = {"审片视频": "英语成片1"}; rc, o = self.go("pass", self.no); self.assertEqual(rc, 2); self.assertIn("还没传进表里", o)
         rc, o = self.go("upload", self.no, "--write"); self.assertEqual(rc, 0, o); self.assertEqual(len(self.row()["英语成片1"]), 1); self.go("fix", self.no, "--note", "x", "--write"); old = self.row()["英语成片1"]
         rc, o = self.go("swap", self.no, self.v2, "--same-script", "--write"); self.assertEqual(rc, 0, o); x = self.row()["英语成片1"]; self.assertEqual([y["name"] for y in x], [f"{self.no}-F-v2.mp4"])
         self.edit(英语成片1=old); rc, o = self.go("pass", self.no, "--write"); self.assertEqual(rc, 2); self.assertIn("不是最新", o)   # 看的是旧片，不算
