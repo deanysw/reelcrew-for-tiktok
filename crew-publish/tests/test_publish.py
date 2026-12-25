@@ -199,6 +199,10 @@ class Verify(Base):
         self.assertIn("改成看主页核对", o.getvalue()); self.assertIn(f"@webhandle/video/{vid}", o.getvalue()); self.assertIn(f"tiktok.com/@{seat['handle']} ", o.getvalue())
         v2 = (int((t + dt.timedelta(minutes=2)).timestamp()) << 32) + 5; self.assertEqual(self.run_("links", f"https://www.tiktok.com/@webhandle/video/{vid}", f"https://www.tiktok.com/@{seat['handle']}/video/{v2}", "--write"), 0)
         d = self.db(); self.assertEqual([d[x]["当前步骤"] for x in ("rw", "rt", a, b)], [["已发布"]] * 4); self.assertIn(vid, d["rw"]["发布连接"])
+    def test_web_by_hand(self):
+        self.c["other_accounts"] = [{"feishu_account": "@web", "handle": "webhandle"}]; no = self.rows[0]["脚本编号"]; vid = "7723179815888620813"; a = ("web", no, f"https://www.tiktok.com/@webhandle/video/{vid}", "--la", "2030-01-15 08:00", "--caption", "Hi #x"); before = self.db()
+        self.assertEqual(self.run_(*a), 0); self.assertEqual(self.db(), before); self.assertEqual(self.run_(*a, "--write"), 0); d = self.db(); r = next(x for k, x in d.items() if k not in before)
+        self.assertEqual((r["发布账号"], r["发布日期"], r["发布情况"]), (["@web"], "2030-01-16 00:00", ["已定时"])); self.assertEqual(d[self.rows[0]["record_id"]]["当前步骤"], ["已排期"]); self.assertEqual(P.known_id(r), vid); self.assertEqual(self.run_(*a, "--write"), 2); self.assertEqual(len(self.db()), len(d))
     def test_links_say_why(self):
         from contextlib import redirect_stdout
         import io

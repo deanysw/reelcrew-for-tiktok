@@ -856,6 +856,30 @@ def cmd_manual(a):
         put_check(rid, {"当前步骤": ["已排期"]}); ok += 1
         print(f"✓ {it['number']}  北京 {it['bj']}  @{it['handle']}  账号行 {new}\n    视频：{local_path(it['smb_path'], c)}\n    文案：{it['caption']}")
     print(f"\n记好 {ok} 条，没记 {len(items) - ok} 条。" + ("**还没有发布**，到点在 TikTok 上自己发。发完把视频链接给我，用 links 记上。" if ok else "这次什么都没写，原因见上面。")); return 0 if ok == len(items) else 1
+def cmd_web(a):
+    """自己在 TikTok 网页上定时好的，记进记录表，到点才核对得到。只记，不发布。"""
+    c = cfg(); m = TT.search(a.url)
+    if not m: raise Stop("要完整的 TikTok 视频链接，像 https://www.tiktok.com/@账号/video/数字。在 TikTok Studio 的作品列表里能复制到")
+    acc = next((x for x in accounts(c) if x["handle"].lower() == m.group(1).lower()), None)
+    if not acc: raise Stop(f"@{m.group(1)} 不是配置里的账号")
+    try: la = dt.datetime.strptime(a.la, "%Y-%m-%d %H:%M")
+    except ValueError: raise Stop("时间写成洛杉矶时间，例如 --la \"2030-01-15 08:00\"") from None
+    t = la_to_bj(la.date(), la.strftime("%H:%M")); bj = f"{t:%Y-%m-%d %H:%M}"; rows = load_rows(); hit = [r for r in rows if is_master(r) and num(r.get("脚本编号")) == a.number]
+    if len(hit) != 1: raise Stop(f"编号 {a.number} 的主记录有 {len(hit)} 行，应该正好 1 行")
+    r = hit[0]; rid = r["record_id"]; f = final_of(r, a.number); why = dup_reasons(rows, rid, f[1] if f else "", a.number, c)
+    if any(m.group(2) in flat(x.get("发布核验说明")) + flat(x.get("发布连接")) for x in rows): raise Stop("这个视频已经记过了，没有重复写")
+    if flat(r.get("当前步骤")) != "待排期": why.append(f"步骤现在是「{shown('当前步骤', flat(r.get('当前步骤')))}」，不是「{shown('当前步骤', '待排期')}」")
+    if any(planned(x) == t and flat(x.get("发布账号")) == acc["feishu_account"] and flat(x.get("发布情况")) in WAITING for x in rows): why.append("这个账号这个时间已经记了别的视频")
+    if why: raise Stop("；".join(why))
+    print(f"记一条网页定时：{a.number}  @{acc['handle']}\n洛杉矶 {a.la}，北京 {bj}\n文案：{a.caption}\n链接：{m.group(0)}")
+    if review_on() and not reviewed(r): print("提醒：这一版没有审片通过的记录。已经定时的不受影响，请负责人补看一眼")
+    if not a.write: print(f"\n以上是预览，还没有写进{T()}。用户说可以，再加 --write。"); return 0
+    p = {"关联脚本": [{"id": rid}], "发布账号": [acc["feishu_account"]], "视频标题": a.caption, "素材链接": f"{f[0] if f else ''}\n账号：@{acc['handle']}\n成片 SHA256：{f[1] if f else ''}", "发布日期": bj, "发布时间说明": f"洛杉矶 {a.la}；北京时间 {bj}",
+         "发布情况": ["已定时"], "当前步骤": ["已排期"], "发布核验说明": f"[web-studio-planned:{m.group(2)}] TikTok 网页自己定时，{local().get('name') or '本人'} 记。公开后再填发布链接。"}
+    if flat(r.get("产品")): p["产品"] = [flat(r.get("产品"))]
+    FT.require(M, list(p)); new = put(None, p)
+    if flat(get(new, "发布情况").get("发布情况")) != "已定时": raise Stop(f"{T()}里的账号行 {new} 读回来不对")
+    put_check(rid, {"当前步骤": ["已排期"]}); print(f"\n✓ 记好了，账号行 {new}。到点以后 verify 会列出它")
 def cmd_hold(a):
     if bool(a.reason) == a.clear: raise Stop("写 --reason 原因 拦住，或 --clear 放行，二选一")
     hit = [r for r in load_rows(["脚本编号", "主记录", "异常原因"]) if is_master(r) and num(r.get("脚本编号")) == a.number]
@@ -961,6 +985,7 @@ def main(argv=None):
     add("manual", cmd_manual, ("plan", {}), ("--confirm", {"required": True}), ("--only", {}))
     add("hold", cmd_hold, ("number", {}), ("--reason", {}), ("--clear", flag))
     add("verify", cmd_verify, ("--days", {"type": int, "default": 30}), ("--write", flag))
+    add("web", cmd_web, ("number", {}), ("url", {}), ("--la", {"required": True, "help": "洛杉矶时间，2030-01-15 08:00"}), ("--caption", {"required": True}), ("--write", flag))
     add("links", cmd_links, ("links", {"nargs": "+"}), ("--days", {"type": int, "default": 30}), ("--write", flag))
     add("mark", cmd_mark, ("record_id", {}), ("url", {}), ("--time-checked", flag))
     add("requeue", cmd_requeue, ("record_id", {}), ("--profile-checked", flag))
