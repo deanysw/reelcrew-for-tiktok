@@ -60,6 +60,10 @@ class T(tp.Base):
         self.c["flow"] = {"script_block": {"lamp": [[r"\bfolds flat\b", "停用了"]]}}
         for cmd in (("list",), ("show", self.no), ("pass", self.no)): rc, o = self.go(*cmd); self.assertEqual(rc, 0, o); self.assertIn("停用了", o)
         self.go("fix", self.no, "--note", "x", "--write"); self.assertNotIn("通过：", self.go("pass", self.no)[1])
+    def test_skip_by_number(self):
+        self.c["review"]["skip"] = [int(self.no)]; self.assertFalse(self.plan()[0])   # 表里还标着待审片
+        self.edit(异常原因=None); self.assertEqual(len(self.plan()[0]), 1, self.plan()[1]); self.assertIn("通过：1 条", self.go("list")[1])
+        rc, o = self.go("swap", self.no, self.v2, "--same-script", "--force", "--write"); self.assertEqual(rc, 0, o); self.edit(异常原因=None); self.assertFalse(self.plan()[0])   # 换了片，免审作废
     def test_off_by_default(self):
         self.c.pop("review"); self.edit(异常原因=None); self.assertEqual(len(self.plan()[0]), 1); self.assertEqual(self.go("list")[0], 2)
 

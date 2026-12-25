@@ -369,8 +369,10 @@ REVIEW_WAIT, REVIEW_FIX = "待审片", "审片要改"
 def review_on(): return bool((cfg().get("review") or {}).get("required"))
 def review_line(no, sha): return f"【审片通过｜{no}-F｜{sha[:16]}｜"
 def reviewed(r):
-    """现在这一版成片有没有过审。认的是校验码，换了成片就要重新审。"""
-    no = num(r.get("脚本编号")); f = final_of(r, no); return bool(f) and review_line(no, f[1]) in flat(r.get("备注"))
+    """现在这一版成片有没有过审。认的是校验码，换了成片就要重新审。review.skip 里的编号负责人说过不用审，换过片的除外。"""
+    no = num(r.get("脚本编号")); f = final_of(r, no)
+    if f and not re.search(r"-F-v\d+\.\w+$", f[0]) and no in {str(x) for x in (cfg().get("review") or {}).get("skip") or []} and not flat(r.get("异常原因")).startswith((REVIEW_WAIT, REVIEW_FIX)): return True
+    return bool(f) and review_line(no, f[1]) in flat(r.get("备注"))
 def local_path(p, c):
     """飞书里记的是 Mac 上的素材盘路径，换成这台电脑上的位置。"""
     root, pre = local().get("share_root"), c["share_prefix"]
