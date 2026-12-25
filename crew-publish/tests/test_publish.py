@@ -181,6 +181,24 @@ class Verify(Base):
         self.assertEqual(self.run_("links", *urls), 0); self.assertNotIn("已发布", str(self.db())); self.assertEqual(self.run_("links", " ".join(urls), "--write"), 0)
         self.assertEqual([r["发布账号"] for r in self.db().values() if r.get("发布情况") == ["已发布"]], [[items[0]["feishu_account"]]])
         rid = next(k for k, r in self.db().items() if r.get("发布账号") == [items[1]["feishu_account"]]); self.assertEqual(self.run_("mark", rid, urls[1]), 2); self.assertEqual(self.run_("mark", rid, urls[1], "--time-checked"), 0)
+    def test_other_flow_and_web_accounts(self):
+        """别的流程排的：TakeFlow 行照样核对；网页定时的认视频号，不看时刻；没有 TakeFlow 也能补链接。"""
+        from contextlib import redirect_stdout
+        import io
+        t = P.now_bj() - dt.timedelta(hours=5); bj = f"{t:%Y-%m-%d %H:%M}"; seat = self.c["seats"][sorted(self.c["seats"])[0]]; self.c["other_accounts"] = [{"feishu_account": "@web", "handle": "webhandle"}]
+        for r in self.rows[:2]: r["当前步骤"] = ["已排期"]
+        a, b = self.rows[0]["record_id"], self.rows[1]["record_id"]; vid = str((int((t - dt.timedelta(days=4)).timestamp()) << 32) + 9)
+        self.rows += [{"record_id": "rw", "关联脚本": [{"id": a}], "发布账号": ["@web"], "发布日期": bj, "发布情况": ["已定时"], "当前步骤": ["已排期"], "视频标题": "x", "发布核验说明": f"[web-studio-planned:{vid}] TikTok Studio 网页定时"},
+                      {"record_id": "rt", "关联脚本": [{"id": b}], "发布账号": [seat["feishu_account"]], "发布日期": bj, "发布情况": ["已定时"], "当前步骤": ["已排期"], "视频标题": "y", "发布核验说明": "[takeflow-planned:11/22] TakeFlow 主任务 11"}]; self.save()
+        real = P.TakeFlow
+        def none(): raise P.Stop("没找到 TakeFlow 本地连接器")
+        P.TakeFlow = none
+        try:
+            with redirect_stdout(io.StringIO()) as o: self.assertEqual(self.run_("verify"), 0)
+        finally: P.TakeFlow = real
+        self.assertIn("改成看主页核对", o.getvalue()); self.assertIn(f"@webhandle/video/{vid}", o.getvalue()); self.assertIn(f"tiktok.com/@{seat['handle']} ", o.getvalue())
+        v2 = (int((t + dt.timedelta(minutes=2)).timestamp()) << 32) + 5; self.assertEqual(self.run_("links", f"https://www.tiktok.com/@webhandle/video/{vid}", f"https://www.tiktok.com/@{seat['handle']}/video/{v2}", "--write"), 0)
+        d = self.db(); self.assertEqual([d[x]["当前步骤"] for x in ("rw", "rt", a, b)], [["已发布"]] * 4); self.assertIn(vid, d["rw"]["发布连接"])
     def test_links_say_why(self):
         from contextlib import redirect_stdout
         import io

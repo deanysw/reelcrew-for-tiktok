@@ -695,19 +695,25 @@ def cap_match(a, b):
 def planned(r):
     """计划时刻：优先云机实际计划（planRunTime），其次飞书「发布日期」。"""
     m = re.search(r"planRunTime=(\d{12,})", flat(r.get("发布核验说明"))); return dt.datetime.fromtimestamp(int(m.group(1)) / 1000, BJ) if m else bj_of(r.get("发布日期"))
+def accounts(c):
+    """要核对的账号：能排期的坐席，加上 other_accounts 里只核对、不排期的。"""
+    return [*c["seats"].values(), *(c.get("other_accounts") or [])]
+def known_id(r):
+    """网页定时的，TikTok 当场就给了视频号，记在「发布核验说明」里。"""
+    m = re.search(r"\[web-studio-planned:(\d+)\]", flat(r.get("发布核验说明"))); return m.group(1) if m else None
 def due_rows(rows, c, now, days):
-    seat_of = {s["feishu_account"]: s for s in c["seats"].values()}; out = []
+    seat_of = {s["feishu_account"]: s for s in accounts(c)}; out = []
     for r in rows:
         if is_master(r) or flat(r.get("发布情况")) not in WAITING or flat(r.get("发布账号")) not in seat_of: continue
         t = planned(r)
         if t is None or not now - dt.timedelta(days=days) <= t <= now - dt.timedelta(minutes=20): continue
         k = re.search(r"\[takeflow-planned:(\d+)/(\d+)\]", flat(r.get("发布核验说明")))
-        out.append({"rid": r["record_id"], "t": t, "handle": seat_of[flat(r.get("发布账号"))]["handle"], "cap": flat(r.get("视频标题")), "main": k and k.group(1), "sub": k and k.group(2), "manual": BY_HAND in flat(r.get("发布核验说明"))})
+        out.append({"rid": r["record_id"], "t": t, "handle": seat_of[flat(r.get("发布账号"))]["handle"], "cap": flat(r.get("视频标题")), "main": k and k.group(1), "sub": k and k.group(2), "vid": known_id(r), "manual": BY_HAND in flat(r.get("发布核验说明"))})
     return sorted(out, key=lambda x: x["t"])
 def match_public(due, vids, used):
     """文案对上、发布时间在计划后 -5 到 60 分钟、行和视频互为唯一，才算同一条。"""
-    cand = {d["rid"]: [v for v in vids.get(d["handle"], []) if v["id"] not in used and cap_match(norm(d["cap"]), norm(v["desc"])) and v["t"]
-                       and dt.timedelta(minutes=-5) <= v["t"] - d["t"] <= dt.timedelta(minutes=60)] for d in due}
+    cand = {d["rid"]: [v for v in vids.get(d["handle"], []) if v["id"] not in used and (v["id"] == d.get("vid") if d.get("vid") else cap_match(norm(d["cap"]), norm(v["desc"])) and v["t"]
+                       and dt.timedelta(minutes=-5) <= v["t"] - d["t"] <= dt.timedelta(minutes=60))] for d in due}
     n = {}
     for vs in cand.values():
         for v in vs: n[v["id"]] = n.get(v["id"], 0) + 1
@@ -721,7 +727,7 @@ def match_links(due, urls, used):
     for u, h, v in urls:
         t = id_time(v)
         if v in used: continue   # 已经填过，正常
-        c = [d for d in due if d["handle"].lower() == h.lower() and t and (dt.timedelta(hours=-12) <= t - d["t"] <= dt.timedelta(hours=24) if d.get("manual") else dt.timedelta(minutes=-5) <= t - d["t"] <= dt.timedelta(minutes=30))]
+        c = [d for d in due if d.get("vid") == v and d["handle"].lower() == h.lower()] or [d for d in due if not d.get("vid") and d["handle"].lower() == h.lower() and t and (dt.timedelta(hours=-12) <= t - d["t"] <= dt.timedelta(hours=24) if d.get("manual") else dt.timedelta(minutes=-5) <= t - d["t"] <= dt.timedelta(minutes=30))]
         if len(c) == 1: hit.setdefault(c[0]["rid"], []).append(u)
         elif c: left.append((u, "对上了不止一行，用 mark 单独写"))
     for rid in [r for r, us in hit.items() if len(us) > 1]: left += [(u, "同一行对上了不止一个视频，用 mark 单独写") for u in hit.pop(rid)]
@@ -744,8 +750,11 @@ def cmd_verify(a):
     used = {v for r in rows for _, v in TT.findall(flat(r.get("发布连接")))}
     for d in due: d["st"] = None
     vids, unread = {}, {}
-    with (TakeFlow() if any(d["main"] for d in due) else contextlib.nullcontext()) as tf:
-        for d in due:
+    def takeflow():   # 核对不是非要 TakeFlow：没装、没登录，就全部改成让人看主页
+        try: return TakeFlow()
+        except (Stop, TakeFlowError, TimeoutError, OSError) as e: print(f"没连上 TakeFlow（{str(e).splitlines()[0][:80]}），改成看主页核对，一样能补链接。"); return contextlib.nullcontext()
+    with (takeflow() if any(d["main"] for d in due) else contextlib.nullcontext()) as tf:
+        for d in due if tf else []:
             if d["main"]:
                 try: x = next((x for x in sub_tasks(tf, d["main"]) if str(x.get("taskId")) == d["sub"]), None); d["st"] = x and str(x.get("status")); d["pub"] = x and str(x.get("publishStatus"))
                 except (TakeFlowError, TimeoutError): pass
@@ -755,6 +764,7 @@ def cmd_verify(a):
         d["url"] = f"https://www.tiktok.com/@{d['handle']}/video/{hit[d['rid']]['id']}" if d["rid"] in hit else ""
         if d["url"]: d["r"] = "已公开"; done.append(d)
         elif d["st"] in ("3", "4", "5"): d["r"] = f"TakeFlow {STATUS[d['st']]}，主页{'没读到' if d['handle'] in unread else '最近 10 条里没有'}"; bad.append(d)
+        elif d["vid"]: d["r"] = "网页定时的，用无痕窗口打开这个链接，能播放才算公开"; d["url"] = f"https://www.tiktok.com/@{d['handle']}/video/{d['vid']}"; ask.append(d)
         elif d["manual"]: d["r"] = "手动发的，把视频链接给我就能记上"; ask.append(d)
         else: d["r"] = f"TakeFlow {STATUS.get(d['st'], '查不到')}，要人到主页找"; ask.append(d)
     p = out_dir("verify") / "核对结果.csv"
@@ -764,9 +774,11 @@ def cmd_verify(a):
     print(f"到点 {len(due)} 条：确认公开 {len(done)}，没发出去 {len(bad)}，要人看 {len(ask)}")
     for d in done + bad + ask: print(f"  {d['r']}  @{d['handle']}  北京 {d['t']:%m-%d %H:%M}  {d['rid']}  {d['url'] or d['cap'][:50]}")
     for h in unread: print(f"  @{h} 的公开数据没读到（第三方接口不可用），这不代表没发")
-    if ask or bad:
+    if any(d["vid"] for d in ask): print("\n网页定时的：能播放的，把上面的链接交给 links 命令写回；打不开的先放着，到 TikTok Studio 看还在不在排队。")
+    look = [d for d in ask + bad if not d["vid"]]
+    if look:
         print("\n打开这些主页，把最近的视频链接复制出来（多复制几条没关系），交给 links 命令自动对：")
-        for h in sorted({d["handle"] for d in ask + bad}): print(f"  https://www.tiktok.com/@{h}   找北京时间 " + "、".join(f"{d['t']:%m-%d %H:%M}" for d in ask + bad if d["handle"] == h))
+        for h in sorted({d["handle"] for d in look}): print(f"  https://www.tiktok.com/@{h}   找北京时间 " + "、".join(f"{d['t']:%m-%d %H:%M}" for d in look if d["handle"] == h))
     if done and not a.write: print(f"\n确认公开的还没写回{T()}。加 --write 写回。")
     n = 0
     for d in done if a.write else []:
@@ -776,7 +788,7 @@ def cmd_verify(a):
     print(f"结果表：{p}")
 def why_no_match(h, v, c, due):
     """链接没对上任何一行时，说清楚是哪里不对。"""
-    if h.lower() not in {s["handle"].lower() for s in c["seats"].values()}: return f"@{h} 不是配置里的账号，看看是不是贴错了"
+    if h.lower() not in {s["handle"].lower() for s in accounts(c)}: return f"@{h} 不是配置里的账号，看看是不是贴错了"
     t = id_time(v)
     if not t: return "视频号不对，看不出是什么时候发的。链接可能没复制完整"
     mine = [d["t"] for d in due if d["handle"].lower() == h.lower()]
@@ -805,9 +817,9 @@ def mark(rid, url, rows, c, time_checked=True):
     if not m: raise Stop("要完整的 TikTok 视频链接，像 https://www.tiktok.com/@账号/video/数字")
     url = m.group(0); r = get(rid, "主记录", "发布情况", "发布连接", "关联脚本", "发布账号", "发布日期", "发布核验说明")
     if is_master(r): raise Stop("这是脚本的主记录，要填的是账号那一行")
-    want = next((s["handle"] for s in c["seats"].values() if s["feishu_account"] == flat(r.get("发布账号"))), None)
+    want = next((s["handle"] for s in accounts(c) if s["feishu_account"] == flat(r.get("发布账号"))), None)
     if want and want.lower() != m.group(1).lower(): raise Stop(f"链接是 @{m.group(1)} 的，这一行是 @{want} 的")
-    p, v = planned(r), id_time(m.group(2))
+    p, v = planned(r), id_time(m.group(2)); time_checked = time_checked or known_id(r) == m.group(2)
     if not time_checked and p and not v: raise Stop("视频号不对，看不出是什么时候发的。链接可能没复制完整，到 TikTok 重新复制一次")
     if not time_checked and p and v and not dt.timedelta(minutes=-5) <= v - p <= dt.timedelta(minutes=60):
         raise Stop(f"这个视频是北京 {v:%Y-%m-%d %H:%M} 发的，这一行计划是 {p:%Y-%m-%d %H:%M}，多半不是同一条。确认没错再加 --time-checked")
