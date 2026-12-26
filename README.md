@@ -1,6 +1,14 @@
 # ReelCrew for TikTok
 **一个人加一个 AI 助手，做完 TikTok 短视频的整条流程。**
 
+<p align="center"><img src="docs/images/poster.jpg" width="420" alt="ReelCrew for TikTok 海报"></p>
+
+<details>
+<summary>一张图看懂整条工作流（点开）</summary>
+<p align="center"><img src="docs/images/workflow.jpg" width="540" alt="ReelCrew for TikTok 工作流：策划、生产、发布管理、投放和复盘"></p>
+<p>图里的时间是示例排班，下单率曲线是优化目标，不是实测数据。</p>
+</details>
+
 收爆款 → 写稿 → 配音 → 配镜头 → 剪辑 → 排期 → 定时发布 → 核对 → 加进 TikTok Shop 广告。
 
 在 Codex、Claude Code、WorkBuddy 这类能操作电脑的 AI 助手里打开这个文件夹，像聊天一样说话就能用。适合做 TikTok 的个人和小团队，尤其是人在国内、往美区发英文带货视频的。卖别的、不卖货也能用，见 [换成别的业务](docs/adapt.md)。
