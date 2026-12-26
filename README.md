@@ -3,11 +3,8 @@
 
 <p align="center"><img src="docs/images/poster.jpg" width="420" alt="ReelCrew for TikTok 海报"></p>
 
-<details>
-<summary>一张图看懂整条工作流（点开）</summary>
-<p align="center"><img src="docs/images/workflow.jpg" width="540" alt="ReelCrew for TikTok 工作流：策划、生产、发布管理、投放和复盘"></p>
-<p>图里的时间是示例排班，下单率曲线是优化目标，不是实测数据。</p>
-</details>
+<p align="center"><img src="docs/images/workflow.jpg" width="420" alt="ReelCrew for TikTok：AI 内容运营团队，越跑越懂用户"></p>
+<p align="center"><sub>图里的时间是示例排班，下单率曲线是优化目标，不是实测数据。</sub></p>
 
 收爆款 → 写稿 → 配音 → 配镜头 → 剪辑 → 排期 → 定时发布 → 核对 → 加进 TikTok Shop 广告。
 
