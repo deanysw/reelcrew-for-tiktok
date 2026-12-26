@@ -1,8 +1,6 @@
 # ReelCrew for TikTok
 **一个人加一个 AI 助手，做完 TikTok 短视频的整条流程。**
 
-<p align="center"><img src="docs/images/poster.jpg" width="420" alt="ReelCrew for TikTok 海报"></p>
-
 <p align="center"><img src="docs/images/workflow.jpg" width="420" alt="ReelCrew for TikTok：AI 内容运营团队，越跑越懂用户"></p>
 <p align="center"><sub>图里的时间是示例排班，下单率曲线是优化目标，不是实测数据。</sub></p>
 
